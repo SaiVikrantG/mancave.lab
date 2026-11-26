@@ -47,15 +47,15 @@ scrape_configs:
         labels:
           environment: vps
 
-  # Placeholder: chckpoint Go backend /metrics.
-  # Deliberately "down" until the chckpoint repo exposes promhttp.Handler()
+  # Placeholder: checkpoint Go backend /metrics.
+  # Deliberately "down" until the checkpoint repo exposes promhttp.Handler()
   # on the tailnet-bound listener. backend is the container name on deploy_default.
-  - job_name: chckpoint-backend
+  - job_name: checkpoint-backend
     static_configs:
       - targets: ['backend:8080']   # port placeholder; adjust when exposed
         labels:
           environment: vps
-          service: chckpoint
+          service: checkpoint
 
   # Placeholder: Caddy admin API /metrics endpoint.
   # Deliberately "down" until Caddyfile enables metrics on its admin listener.
@@ -66,3 +66,48 @@ scrape_configs:
         labels:
           environment: vps
           service: caddy
+
+  # Blackbox HTTP probes — lab watches VPS (and anything else public).
+  # The relabel dance: Prom's "target" is actually what blackbox should probe,
+  # not a /metrics endpoint. We rewrite the request to hit blackbox on ts
+  # with the real target as a URL parameter.
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - https://checkpoint.vikrant.app
+        labels:
+          probe_type: http
+          service: checkpoint
+    relabel_configs:
+      # Save the configured target as the URL param ?target=...
+      - source_labels: [__address__]
+        target_label: __param_target
+      # Expose the target value as an "instance" label (for human readability)
+      - source_labels: [__param_target]
+        target_label: instance
+      # Finally, rewrite the actual scrape destination to the blackbox exporter
+      - target_label: __address__
+        replacement: ts.mancave.lab:9115
+
+  # Blackbox TCP probes — fills the "is wizmood alive?" gap left by skipping
+  # node_exporter on wizmood. Same relabel pattern, different module.
+  - job_name: blackbox-tcp
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - wizmood.mancave.lab:8080
+        labels:
+          probe_type: tcp
+          service: wizmood
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: ts.mancave.lab:9115
