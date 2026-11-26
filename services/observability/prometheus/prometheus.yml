@@ -72,6 +72,7 @@ scrape_configs:
   # not a /metrics endpoint. We rewrite the request to hit blackbox on ts
   # with the real target as a URL parameter.
   - job_name: blackbox-http
+    scrape_timeout: 12s             # must exceed blackbox module timeout (10s)
     metrics_path: /probe
     params:
       module: [http_2xx]
@@ -95,6 +96,7 @@ scrape_configs:
   # Blackbox TCP probes — fills the "is wizmood alive?" gap left by skipping
   # node_exporter on wizmood. Same relabel pattern, different module.
   - job_name: blackbox-tcp
+    scrape_timeout: 12s             # must exceed blackbox module timeout (10s)
     metrics_path: /probe
     params:
       module: [tcp_connect]
