@@ -40,7 +40,7 @@ A monitoring adventure in 3 acts, 9 quests, and 1 real boss fight (a self-induce
 | I | 4 | Wire the Nerves (scrape config + placeholder jobs) | [x] |
 | I | ⚔️ | **Mini-boss:** every target green on Prom's `/targets` page | [x] |
 | II | 5 | Paint the Walls (community dashboards 1860, Caddy, Go) | [x] |
-| II | 6 | Watch Outward (blackbox_exporter — first lab-watches-VPS link) | [ ] |
+| II | 6 | Watch Outward (blackbox_exporter — first lab-watches-VPS link) | [x] |
 | II | 7 | Count the Queries (`eko/pihole-exporter`) | [ ] |
 | III | 8 | Teach the Oracle to Speak (Alertmanager rules + ntfy) | [ ] |
 | III | ⚔️ | **Boss:** induce a real alert, phone buzzes, oracle wakes you | [ ] |
@@ -292,11 +292,50 @@ Prom's `/targets` page shows every job UP. Lab targets scrape via the subnet rou
 
 ---
 
-### 🎯 Quest 6 — Watch Outward (+80 XP)
+### 🎯 Quest 6 — Watch Outward (+80 XP) ✅
 
-*To be fleshed out.* blackbox_exporter on a lab LXC (placement TBD). Probe targets:
-- **chckpoint public URL** — first "lab watches VPS" link; if the VPS burns down, the lab notices
-- **wizmood `:8080` dashboard** — fills the "is wizmood responding" gap left by skipping node_exporter on it in Quest 3
+**Goal.** Flip monitoring direction — up to now everything was "boxes report on themselves" (white-box). Add outside-in probing: a probe pretends to be a user, hits a service, reports what it saw. Closes the "lab watches VPS" loop.
+
+**Placement.** blackbox_exporter on `ts` LXC — picked over HP for thematic coherence (ts is already the tailnet edge) and over pihole to keep that LXC single-purpose. Resource math: ts has 256 MB RAM, ~53 MB used; blackbox adds ~15 MB idle — ~27% total after, totally comfortable. Portable later (binary + 20-line YAML = ~15 min to move anywhere).
+
+**Probed.**
+| Target | Module | Status at end of quest |
+|---|---|---|
+| `https://checkpoint.vikrant.app` | `http_2xx` (GET, expect 2xx) | ✅ UP, with known intermittent transit flakiness — see Boss mechanic |
+| `wizmood.mancave.lab:8080` | `tcp_connect` (just open the port) | 🟡 UP when wizmood is running; DOWN otherwise — accurate signal, not a bug |
+
+**Moves run.**
+1. Installed blackbox_exporter v0.29.1 on ts via binary + systemd, same hardening shape as the Quest 3 node_exporter (dedicated system user, `--no-create-home --shell /usr/sbin/nologin`, systemd `NoNewPrivileges`/`ProtectSystem=strict` block).
+2. Wrote `/etc/blackbox_exporter/blackbox.yml` with two modules (`http_2xx`, `tcp_connect`) — module timeout started at 5s, bumped to 10s mid-quest to stop false-positive timeouts on cold TLS handshakes.
+3. Added two scrape jobs to `prometheus.yml` (`blackbox-http`, `blackbox-tcp`) using the `params:` + `relabel_configs:` pattern that rewrites `__address__` from the configured target to `ts.mancave.lab:9115` while preserving the real target as `instance`. Set `scrape_timeout: 12s` on both, leaving 3s headroom above the module timeout and 3s under the 15s scrape interval.
+4. Imported community dashboard 7587 ("Prometheus Blackbox Exporter"). Needed jq fix-up on the named `${DS_SIGNCL-PROMETHEUS}` template var → provisioned `prometheus` UID.
+5. Renamed `chckpoint` → `checkpoint` across the scrape config while in there (the deliberate misspelling was a codebase convention, not something the scrape config needed to inherit).
+
+**Boss mechanic encountered — and resolved as "known, acceptable, document, move on":**
+
+The checkpoint HTTP probe flapped — `probe_success` dipping to 0 every few minutes with `probe_duration_seconds = 10` (hard timeout). Per-phase breakdown showed `probe_http_duration_seconds{phase="connect"} = 0` — TCP handshake *never completed* during the failure windows.
+
+Investigated with `mtr --tcp --port 443 -c 10 -r -n checkpoint.vikrant.app` during a failure. Key discoveries:
+- checkpoint.vikrant.app is behind **Cloudflare** (hop 20 = `172.67.171.248`, Cloudflare's address range), not direct-to-VPS
+- Real path: ts (home) → TP-Link → AirFiber CGNAT (`192.0.0.1`) → Jio transit (`103.198.140.x`) → international backbone (`149.14.125.1`, likely Cogent/BT) → Cloudflare edge
+- Intermittent **40-90% packet loss at hops 17-19** — international transit to Cloudflare edge
+- Middle-hop 100% loss (hops 7-14) is ICMP deprioritization, NOT real loss (classic traceroute trap)
+
+So: target isn't actually down. The **public-internet path** from home ISP to Cloudflare is intermittently lossy. A user on a different network path would see different availability. This is monitoring telling the truth — just a truth about path, not target.
+
+**Design implication for Quest 8 (alerts):** page only on `probe_success == 0 for 2m+`, so brief transit blips don't wake you. Separately alert on `probe_duration_seconds > 3 for 5m` to catch real degradation.
+
+**Follow-up filed (not in-scope for this runbook):** add a **second blackbox on the VPS itself** probing checkpoint-via-loopback or via public URL. When lab-side and VPS-side probes disagree, you've triangulated "path problem." When they agree, "target problem." See context.md Learning backlog.
+
+**New gotchas captured:**
+- **Prom `UP` ≠ probe success.** `UP` on the /targets page means "Prom reached blackbox"; the actual probe result lives in `probe_success{...}`. Beginner trap.
+- **Blackbox's `timeout` and Prom's `scrape_timeout` must be in order:** `blackbox module timeout < prom scrape_timeout < prom scrape_interval`. Our final values: 10s / 12s / 15s. Violating any gap means either silent scrape cutoffs or `UP` going red for bogus reasons.
+- **Community dashboard datasource rot, again.** Dashboard 7587 ships with a named Prom var (`${DS_SIGNCL-PROMETHEUS}`), same class of issue as the Caddy/Go dashboards in Quest 5. Same `jq` walk-and-rewrite fix.
+- **Grafana dashboard provisioner doesn't always live-poll.** New files sometimes need `docker compose restart grafana` to show up, even with `foldersFromFilesStructure: true`. YMMV by Grafana version.
+- **`mtr --tcp` requires root** (raw sockets). Either run with `sudo` or `setcap cap_net_raw+ep $(which mtr)` once.
+- **ICMP loss at middle hops is usually fake loss** (rate-limited router responses, not real drops). Always correlate with end-to-end TCP probe loss before concluding "that router is broken."
+
+**Key realization:** blackbox gives you *vantage-specific* truth. One probe = one perspective. "Is my service down?" is a target-vs-path question that requires at least 2 vantages to answer definitively. Multi-vantage monitoring strategy noted for later in Learning backlog.
 
 ### 🎯 Quest 7 — Count the Queries (+60 XP)
 
