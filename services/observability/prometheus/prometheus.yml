@@ -67,6 +67,16 @@ scrape_configs:
           environment: vps
           service: caddy
 
+  # Pi-hole metrics — queries/sec, blocked domains, cache hit rate, upstream stats.
+  # pihole-exporter translates Pi-hole's v6 API into Prom format (session-based auth,
+  # password lives in /etc/pihole_exporter/pihole_password on the LXC, mode 600).
+  - job_name: pihole
+    static_configs:
+      - targets: ['pihole.mancave.lab:9617']
+        labels:
+          environment: lab
+          service: pihole
+
   # Blackbox HTTP probes — lab watches VPS (and anything else public).
   # The relabel dance: Prom's "target" is actually what blackbox should probe,
   # not a /metrics endpoint. We rewrite the request to hit blackbox on ts
