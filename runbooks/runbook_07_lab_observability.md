@@ -42,7 +42,7 @@ A monitoring adventure in 3 acts, 9 quests, and 1 real boss fight (a self-induce
 | II | 5 | Paint the Walls (community dashboards 1860, Caddy, Go) | [x] |
 | II | 6 | Watch Outward (blackbox_exporter — first lab-watches-VPS link) | [x] |
 | II | 7 | Count the Queries (`eko/pihole-exporter`) | [x] |
-| III | 8 | Teach the Oracle to Speak (Alertmanager rules + ntfy) | [ ] |
+| III | 8 | Teach the Oracle to Speak (Alertmanager rules + ntfy) | [x] |
 | III | ⚔️ | **Boss:** induce a real alert, phone buzzes, oracle wakes you | [ ] |
 | III | 9 | Mark the Timeline (Grafana annotations from CLI) | [ ] |
 | III | 🎁 | Loot collection (topology + context + commit) | [ ] |
@@ -373,9 +373,54 @@ So: target isn't actually down. The **public-internet path** from home ISP to Cl
 
 *Phone starts buzzing. Rollback exists but if you break it with the family's wifi dependent on Pi-hole, you'll hear about it.*
 
-### 🎯 Quest 8 — Teach the Oracle to Speak (+150 XP)
+### 🎯 Quest 8 — Teach the Oracle to Speak (+150 XP) ✅
 
-*To be fleshed out.* Alert rules: host down, Pi-hole FTL dead, chckpoint 5xx *ratio* (not raw count), TLS cert < 14d, disk > 85%, node load > N for M min. Route everything to one ntfy topic initially.
+**Goal.** Flip the stack from "read-only dashboards you must check" to "the phone tells you when something's wrong." Prom evaluates rules → Alertmanager groups/dedupes/routes → ntfy pushes to phone. Boss fight: deliberately break something, confirm the end-to-end pipeline fires AND resolves.
+
+**8 alert rules shipped (`services/observability/prometheus/alerts/lab.yml`).** All `for:` floors deliberately chosen to filter the brief network blips documented in Quest 6:
+
+| Alert | Expression | `for:` | Severity | Catches |
+|---|---|---|---|---|
+| `HostDown` | `up{job=~"node-.*"} == 0` | 2m | critical | node_exporter target silent — host crashed, partitioned, or rebooted |
+| `PiholeDown` | `up{job="pihole"} == 0` | 2m | critical | pihole_exporter unreachable — DNS likely broken, family WiFi degraded |
+| `CheckpointDown` | `probe_success{...checkpoint} == 0` | 2m | warning | Public URL unreachable — target down, Caddy misconfig, or sustained transit loss |
+| `BlackboxExporterDown` | `up{job=~"blackbox-.*"} == 0` | 5m | warning | Blackbox itself silent — all probes stale, outside-in monitoring blind |
+| `ProbeLatencyHigh` | `probe_duration_seconds > 3` | 10m | info | "Slow but working" — degradation separate from "down" (Quest 6 design) |
+| `TLSCertExpiring` | `cert_expiry - time() < 14*86400` | 15m | warning | Let's Encrypt renewal failure before browsers show scary warnings |
+| `DiskFillingUp` | `root FS > 85%` | 10m | warning | Log growth, docker image bloat, etc. — days of warning before "no space left" |
+| `MemoryLow` | `MemAvailable/MemTotal < 10%` | 5m | warning | Real pressure (MemAvailable discounts reclaimable cache), 256MB LXCs most exposed |
+
+**Alertmanager routing** (`services/observability/alertmanager/alertmanager.yml`): single `ntfy` receiver, POSTs to `https://ntfy.sh/mancave-lab-alerts-x7k9` with title + priority + tags set via URL params. `group_by: alertname`, `group_wait: 30s`, `repeat_interval: 6h`. `send_resolved: true` so recovery events also deliver.
+
+**Deliberately NOT alerting** on these jobs (and why): `prometheus`/`grafana`/`alertmanager` self-scrapes (circular — if any dies, it can't notify about itself; needs external watchdog); `checkpoint-backend`/`caddy` placeholder jobs (intentionally DOWN by design, would be constant noise).
+
+**Decision: ntfy.sh (public) over Discord.** User already had ntfy installed; dedicated alert channel beats mixing alerts into Discord chat noise; swap to Discord later is a 2-line Alertmanager change if needed.
+
+**⚔️ Boss fight — "Make It Buzz" — cleared.**
+
+Controlled failure: `sudo systemctl stop node_exporter` on ts. Timeline observed:
+- t=0: node_exporter stopped
+- t≈15s: Prom scrape fails, `up = 0` in TSDB
+- t≈15s: HostDown transitions Inactive → Pending (visible at /alerts page)
+- t≈2m15s: HostDown transitions Pending → Firing, Prom POSTs to Alertmanager
+- t≈2m45s: Alertmanager finishes group_wait, POSTs to ntfy
+- t≈2m50s: **📱 phone buzzed** with the raw-JSON alert payload
+
+Recovery leg: `sudo systemctl start node_exporter`. ~2-3 minutes later, second ntfy notification arrived with the `[RESOLVED]` payload. Full fire-and-resolve cycle verified end-to-end.
+
+**Boss mechanics captured.**
+- **Alertmanager → ntfy integration is intentionally lo-fi.** The webhook POSTs raw JSON; ntfy shows that JSON in the notification body. Readable but not pretty — we use URL params (`?title=...&priority=...&tags=...`) for the notification header so it's identifiable at a glance. Follow-up: a translator sidecar (small Go/Python service or `prometheus-alertmanager-ntfy`) for proper formatting.
+- **`for:` is the anti-flap mechanism.** Without it, a single bad scrape fires an alert. With it, the expression must be continuously true for the duration. Any one evaluation returning no result resets the timer. Our 2m HostDown floor + Quest 6's transit-blip findings = sensible lower bound; shorter and you'd get false pages from 14-second dips.
+- **The `up` metric IS "scrape failed to reach target," not "target is alive."** This confused the Quest 6 debugging too. `up{} == 0` fires for DNS resolution failures, connection refused, timeouts, non-2xx responses — anything stopping a clean scrape.
+- **Alertmanager groups alerts by `alertname` by default.** Stopping node_exporter on multiple hosts simultaneously would produce ONE grouped ntfy notification with all affected instances, not N separate ones. Behavior worth knowing when designing group_wait: too short and you don't get grouping; too long and alerts are delayed.
+- **Recovery notifications require `send_resolved: true` explicitly.** Default is false. Without it, you'd only get "fire" alerts and never know if things self-healed.
+
+**The circular-dependency clarification (deserves highlighting):** when Pi-hole dies, DNS resolution for `*.mancave.lab` fails on the VPS → all lab scrapes fail → `up = 0` across the board → HostDown + PiholeDown + BlackboxExporterDown fire simultaneously. But *alert delivery itself* still works because Alertmanager resolves `ntfy.sh` via the VPS's own hosting-provider DNS (not Pi-hole). Net effect: the "lab DNS died" case is loudly visible. Only if Prom itself dies, or VPS loses all DNS, do alerts go silent — and that's the external-watchdog problem we accepted as scope-out (likely addressed by Runbook 08's second Proxmox node).
+
+**Known follow-ups filed:**
+- Pretty ntfy formatting (translator sidecar or `prometheus-alertmanager-ntfy`)
+- Dead-man's-switch for VPS/Prom outages (deferred to second-node runbook)
+- Generate Pi-hole app password via `POST /api/auth/app` and swap the admin password baked into `/etc/pihole_exporter/pihole_password` (follow-up from Quest 7)
 
 ### ⚔️ Boss — "The Silent Oracle" (+200 XP)
 
