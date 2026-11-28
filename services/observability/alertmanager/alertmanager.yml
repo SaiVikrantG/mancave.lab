@@ -1,11 +1,21 @@
+# Alertmanager routing for mancave.lab.
+# Alerts fired by Prometheus (see services/observability/prometheus/alerts/)
+# flow through here and get POSTed to ntfy.sh for phone delivery.
+
 route:
-  receiver: 'null'
+  receiver: ntfy
   group_by: ['alertname']
-  group_wait: 30s
-  group_interval: 5m
-  repeat_interval: 1h
+  group_wait: 30s          # wait this long after first alert before sending (groups bursts)
+  group_interval: 5m       # min time between notifications for the same group
+  repeat_interval: 6h      # resend reminders if alert still firing after this
 
 receivers:
-  - name: 'null'
+  # ntfy.sh webhook. URL parameters inject title + priority + tags into the ntfy
+  # notification. The body is Alertmanager's raw JSON payload — readable but not
+  # pretty. Follow-up: add a translator sidecar for nicer formatting.
+  - name: ntfy
+    webhook_configs:
+      - url: 'https://ntfy.sh/mancave-lab-alerts-x7k9?title=mancave.lab+alert&priority=high&tags=warning,rotating_light'
+        send_resolved: true
 
 inhibit_rules: []

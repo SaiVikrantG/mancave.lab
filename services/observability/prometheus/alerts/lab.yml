@@ -1,0 +1,106 @@
+# Alert rules for mancave.lab. Grouped by domain, each rule has:
+#   - alert: the firing name that Alertmanager routes on
+#   - expr: the PromQL expression that must be true for `for:` duration
+#   - for: how long the expr must hold before firing (filters out blips)
+#   - labels: severity + anything useful for routing
+#   - annotations: human-readable summary + description for the ntfy message
+
+groups:
+  - name: availability
+    rules:
+      # A node_exporter target went silent for 2+ minutes.
+      # Covers the lab hosts (pve, pihole, ts) and the VPS container.
+      - alert: HostDown
+        expr: up{job=~"node-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Host {{ $labels.instance }} is down"
+          description: "node_exporter on {{ $labels.instance }} ({{ $labels.job }}) has been unreachable for 2m+. Host likely crashed, rebooted, or network-partitioned."
+
+      # Pi-hole metrics endpoint unreachable — either pihole_exporter or FTL is dead.
+      # When this fires, lab DNS is broken; family WiFi loses name resolution.
+      - alert: PiholeDown
+        expr: up{job="pihole"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pi-hole is down — lab DNS broken"
+          description: "Pi-hole exporter at {{ $labels.instance }} unreachable for 2m+. Either the exporter or Pi-hole FTL is dead. Lab DNS resolution will fail; check pihole LXC immediately."
+
+      # Public checkpoint URL unreachable from the lab vantage.
+      # 2m floor filters out the known international-transit packet loss (Quest 6 investigation).
+      - alert: CheckpointDown
+        expr: probe_success{job="blackbox-http", instance=~".*checkpoint.*"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "checkpoint.vikrant.app unreachable from lab"
+          description: "Blackbox HTTP probe failing for 2m+. Could be target down, Caddy misconfigured, cert issue, or sustained transit packet loss (see mtr investigation in context.md Learning backlog)."
+
+      # Blackbox exporter itself unreachable — distinct from CheckpointDown which is about
+      # the target. If this fires, we've lost all outside-in monitoring until ts/blackbox
+      # recovers. HostDown for ts would also fire in parallel if the whole LXC dies;
+      # this fires separately if only the exporter service is dead.
+      - alert: BlackboxExporterDown
+        expr: up{job=~"blackbox-.*"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blackbox exporter on ts unreachable — outside-in monitoring blind"
+          description: "Prom can't scrape blackbox at {{ $labels.instance }} for 5m+. All probe metrics (checkpoint, wizmood, TLS cert expiry) are stale. Check blackbox_exporter.service on ts."
+
+      # Probe is reaching the target but response is slow. Separates "down" from "slow"
+      # per the Quest 6 design decision — probe_success handles "truly down," this
+      # catches degradation before total failure. Severity info, not warning — "check
+      # tomorrow" not "wake you up at 3am."
+      - alert: ProbeLatencyHigh
+        expr: probe_duration_seconds{job="blackbox-http"} > 3
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Probe to {{ $labels.instance }} slow — > 3s for 10m"
+          description: "Response times degraded (currently {{ $value | humanizeDuration }}). Not down, but noticeably slow. Check Caddy, backend latency, or transit quality (mtr)."
+
+  - name: certificates
+    rules:
+      # TLS cert within 14 days of expiry. Catches Let's Encrypt renewal failures
+      # before browsers show scary warnings. 14 days = 2 weeks of warning.
+      - alert: TLSCertExpiring
+        expr: probe_ssl_earliest_cert_expiry - time() < 14 * 86400
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS cert for {{ $labels.instance }} expires in < 14 days"
+          description: "Cert earliest expiry at {{ $labels.instance }} is {{ $value | humanizeDuration }} away. Renewal has probably failed; check Caddy / Certbot logs on the target."
+
+  - name: resources
+    rules:
+      # Root filesystem >85% full on any host. Early warning — gives you days of lead time
+      # on log growth or runaway services before "no space left on device" bricks a host.
+      - alert: DiskFillingUp
+        expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Root filesystem on {{ $labels.instance }} > 85% full"
+          description: "/ on {{ $labels.instance }} is at {{ $value | humanize }}%. Investigate log growth, docker images, orphaned data before it hits 100%."
+
+      # Low memory headroom on any host. Uses MemAvailable (which already accounts for
+      # reclaimable page cache), so the signal is "real memory pressure," not raw usage.
+      # Particularly relevant for the 256MB ts LXC where headroom disappears fast.
+      - alert: MemoryLow
+        expr: 100 * (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) < 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory on {{ $labels.instance }} < 10% available"
+          description: "Only {{ $value | humanize }}% memory available on {{ $labels.instance }}. Check top processes; investigate leaks or raise the LXC's memory assignment with `pct set <vmid> -memory <MB>`."
