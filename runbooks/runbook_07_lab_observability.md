@@ -41,7 +41,7 @@ A monitoring adventure in 3 acts, 9 quests, and 1 real boss fight (a self-induce
 | I | ⚔️ | **Mini-boss:** every target green on Prom's `/targets` page | [x] |
 | II | 5 | Paint the Walls (community dashboards 1860, Caddy, Go) | [x] |
 | II | 6 | Watch Outward (blackbox_exporter — first lab-watches-VPS link) | [x] |
-| II | 7 | Count the Queries (`eko/pihole-exporter`) | [ ] |
+| II | 7 | Count the Queries (`eko/pihole-exporter`) | [x] |
 | III | 8 | Teach the Oracle to Speak (Alertmanager rules + ntfy) | [ ] |
 | III | ⚔️ | **Boss:** induce a real alert, phone buzzes, oracle wakes you | [ ] |
 | III | 9 | Mark the Timeline (Grafana annotations from CLI) | [ ] |
@@ -337,9 +337,33 @@ So: target isn't actually down. The **public-internet path** from home ISP to Cl
 
 **Key realization:** blackbox gives you *vantage-specific* truth. One probe = one perspective. "Is my service down?" is a target-vs-path question that requires at least 2 vantages to answer definitively. Multi-vantage monitoring strategy noted for later in Learning backlog.
 
-### 🎯 Quest 7 — Count the Queries (+60 XP)
+### 🎯 Quest 7 — Count the Queries (+60 XP) ✅
 
-*To be fleshed out.* `eko/pihole-exporter` as sidecar container next to Pi-hole. API wiring for Pi-hole v6 (not v5 — the v6 API gate is a known footgun).
+**Goal.** Make Pi-hole's own guts legible — queries/sec, blocked domain count, cache hit rate, upstream response times, top clients. Pi-hole has a rich internal API (via FTL) but speaks Pi-hole JSON, not Prom; the exporter is the translator.
+
+**Deployed.** `eko/pihole-exporter` **v1.4.0** (Nov 2026, explicit Pi-hole v6 support) as **binary + systemd** on the pihole LXC. Chose binary+systemd over Docker because the pihole LXC runs native Pi-hole FTL (not Docker) — matching the host's dominant runtime beat the exporter's preferred packaging. Listening on `:9617`.
+
+**Moves run.**
+1. Pulled v1.4.0 release notes from GitHub API first — confirmed v6 support ("`/api/history` endpoint"-based query metrics) before installing.
+2. Created `pihole_exporter` system user, same `--no-create-home --shell /usr/sbin/nologin` pattern as every exporter in the stack.
+3. Installed binary to `/usr/local/bin/pihole_exporter`.
+4. Set a Pi-hole admin password via `sudo pihole setpassword` (pragmatic unblock — Pi-hole v6's "app password" UI requires a hunt to find; admin password works for Quest 7 scope). Follow-up filed: generate proper app password via `POST /api/auth/app` API later.
+5. Stored password in `/etc/pihole_exporter/pihole_password`, mode `0600`, owner `pihole_exporter`. Exporter uses `-pihole_password_file=` flag (never `-pihole_password=` — the latter exposes the password in `ps aux` and systemd journal).
+6. systemd unit mirrors the node_exporter/blackbox hardening block (NoNewPrivileges, ProtectSystem=strict, etc.) plus an explicit `ReadOnlyPaths=/etc/pihole_exporter` so the hardened sandbox can still read the password file.
+7. nftables on pihole LXC: amended the existing `dport { 22, 53, 80, 9100 } accept` set to include `9617` — same pattern as Quest 3 added 9100.
+8. Added a `pihole` scrape job to `prometheus.yml` (no relabel dance needed — this is a normal direct scrape).
+9. Imported Grafana community dashboard **10176** ("Pi-hole Exporter", maintained by `eko/pihole-exporter`'s own author Vincent Composieux). Dashboard JSON was clean out of the box — only `${DS_PROMETHEUS}` template var, no baked-in UIDs, no jq fix-up needed. First community dashboard this runbook has imported without surgery.
+
+**Boss mechanics encountered.**
+
+- **Pi-hole v6's auth model shift.** v5 used static API tokens (`?auth=<token>`). v6 switched to session-based auth: POST password to `/api/auth` → receive a short-lived SID → pass SID on subsequent calls. Older exporter versions that only speak v5 silently fail — hence the explicit v1.4.0 version pin.
+- **"App password" UI is hidden.** Pi-hole v6's app-password generation lives behind an expert-mode toggle and a specific tab ("Web interface / API → Application passwords") that took a search to find. For this quest, bypassed via `pihole setpassword` (admin password) as a pragmatic unblock; documented in follow-up to generate a scoped app password via `POST /api/auth/app` later.
+- **Secret handling discipline** — using `-pihole_password_file=` instead of `-pihole_password=` keeps the password out of `ps aux`, journal logs, and systemd `ExecStart=` records. The file is `chmod 600` + owned by the service user; even root processes running under the exporter's sandbox can't leak it to shell history.
+- **systemd `ProtectSystem=strict` + a password file in `/etc/`.** By default `ProtectSystem=strict` makes `/etc` read-only. Reading the password file would still work (read-only is fine; we're not writing). But if we ever wanted the exporter to write anything under `/etc/pihole_exporter/`, we'd need to add it to `ReadWritePaths=`. Not currently needed; captured as "know this if you add state to that dir later."
+
+**New gotcha captured:** `sudo -u pihole_exporter tee /etc/pihole_exporter/pihole_password` is the clean incantation for writing a secret file as the right user — not `sudo tee` + `chown`, which creates a file briefly owned by root (small race window). Minor but worth the muscle memory.
+
+**Known follow-up:** generate a Pi-hole app password via `POST /api/auth/app` and swap the admin password for it in `/etc/pihole_exporter/pihole_password`. App password is revocable without rotating admin credentials.
 
 ---
 
