@@ -10,20 +10,20 @@ Living diagram of the homelab's physical and logical wiring. Update whenever the
 
 ## Current: double NAT with isolated lab subnet
 
-*As of 2026-10-19. HP, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC now serves DNS for the lab (`pve.mancave.lab` and friends resolve on every lab client via TP-Link DHCP) — see runbook 06.*
+*As of 2026-11-28. HP, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC serves DNS for the lab since 2026-10-19 (see runbook 06). **Observability stack went live 2026-11 (runbook 07): VPS runs Prometheus + Grafana + Alertmanager + alert-translator; node_exporter on every host and LXC; blackbox_exporter on ts; pihole-exporter on the pihole LXC; alerts route via Alertmanager → alert-translator → ntfy.sh → phone. `ts` LXC also became the subnet router advertising 192.168.50.0/24 to the tailnet, which is how the VPS scrapes lab targets.***
 
 ```mermaid
 graph LR
     INET((Internet))
     JIO[Jio AirFiber<br/>192.168.31.0/24<br/>home LAN, CGNAT]
     TPL[TP-Link WR841N v14<br/>WAN: DHCP from AirFiber<br/>LAN: 192.168.50.0/24<br/>router mode + DHCP<br/>Wi-Fi SSID: mancave-lab]
-    HP[HP Pavilion<br/>Proxmox VE 9.2<br/>pve.mancave.lab<br/>vmbr0: 192.168.50.10 reserved]
-    TSLXC[LXC 101: ts<br/>Tailscale ✓]
+    HP[HP Pavilion<br/>Proxmox VE 9.2<br/>pve.mancave.lab<br/>vmbr0: 192.168.50.10 reserved<br/>node_exporter :9100]
+    TSLXC[LXC 101: ts<br/>Tailscale + subnet router<br/>advertises 192.168.50.0/24<br/>node_exporter + blackbox :9115]
     WIZLXC[LXC 102: wizmood<br/>Spotify → WiZ bulb<br/>nftables egress firewall<br/>dashboard :8080<br/>audio-tap UDP :38900]
-    PIHOLE[LXC 103: pihole<br/>192.168.50.5 reserved<br/>lab DNS + ad/tracker block<br/>upstream 1.1.1.1/1.0.0.1]
-    FUTURE[Future LXCs:<br/>Uptime Kuma,<br/>exporters, Docker host]
+    PIHOLE[LXC 103: pihole<br/>192.168.50.5 reserved<br/>lab DNS + ad/tracker block<br/>upstream 1.1.1.1/1.0.0.1<br/>node_exporter + pihole-exporter :9617]
+    FUTURE[Planned:<br/>second Pi-hole LXC,<br/>CI server LXC,<br/>second Proxmox node]
     BULB[Philips WiZ bulb<br/>192.168.31.215<br/>UDP :38899]
-    VPS[VPS<br/>Prometheus + Grafana<br/>owner's service]
+    VPS[VPS<br/>checkpoint.vikrant.app<br/>Prom + Grafana + Alertmanager<br/>+ alert-translator + node_exporter]
     PHONE[Phone]
     MAC[MacBook<br/>Wi-Fi: 192.168.31.x AirFiber<br/>Ethernet: 192.168.50.x TP-Link<br/>admin workstation]
     HOME[Other home devices<br/>on 192.168.31.0/24]
@@ -100,13 +100,16 @@ graph TB
 - **Tailscale in an LXC.** Unprivileged `ts` LXC (vmid 101, hostname `ts.mancave.lab`, shows truncated as `ts` on the tailnet — expected Tailscale behavior). Verified via `tailscale status` listing it alongside VPS and phone, and a successful round-trip `tailscale ping` to another peer. Session was re-authed on 2026-10-14 after the subnet cutover temporarily knocked it offline.
 - **Tailscale on the HP host itself.** Host is now a first-class tailnet peer in its own right, independent of the `ts` LXC. If the LXC dies, remote access to the host still works — and vice versa. The `same physical box` dashed edge in the diagram is informational: both nodes happen to run on the same hardware but neither depends on the other for tailnet connectivity.
 
+- **Subnet router** on `ts` LXC advertises `192.168.50.0/24` to the tailnet; VPS accepts routes. This is how Prom on the VPS scrapes lab targets (`pve.mancave.lab`, `pihole.mancave.lab`, etc. resolve via Split DNS → Pi-hole, then route via ts). See runbook 07 Quest 1 (resolved 2026-11-11).
+- **Tailscale Split DNS**: `*.mancave.lab` queries routed to Pi-hole (`192.168.50.5`) from any tailnet device. Phone over cellular can resolve lab names via tailnet (resolved 2026-11-11).
+- **ts LXC as scrape intermediary + probe origin**: blackbox_exporter listens on ts:9115 and probes public targets from the home-ISP vantage. All lab scrapes transit through ts's subnet route (resolved 2026-11-20 / 2026-11-27).
+
 **Still open:**
 
-- **Subnet router.** Now that `192.168.50.0/24` exists, some tailnet node needs to advertise it so other tailnet devices (like the phone) can reach lab services directly by LAN IP rather than needing each service individually joined to the tailnet. Two reasonable candidates:
-  - The `ts` LXC advertises the route — keeps the router role out of the host, which stays "just the hypervisor"
-  - The HP host advertises the route — simpler, one fewer moving part, uses a node that's already there
-  - Pi-hole is now live, which makes the "reach lab IPs from the phone" story concrete — the phone over tailnet can't currently resolve `pve.mancave.lab` either, because the Pi-hole isn't on the tailnet. Split DNS via Tailscale admin → DNS pointing `mancave.lab` queries at `192.168.50.5` is the natural next step, which needs the subnet route first.
-- **IP forwarding sysctl.** Whichever node ends up advertising the subnet route needs `net.ipv4.ip_forward=1` and the IPv6 equivalent set. `tailscale up --advertise-routes` doesn't flip the forwarding switch itself — classic gotcha.
+- **HA DNS / Tier 2 service discovery** — Pi-hole is a SPOF for lab DNS (and therefore for all lab-target scrapes). Direction: second Pi-hole on a planned second Proxmox node with Teleporter/Ansible config sync; TP-Link DHCP hands out both as DNS servers. See context.md Open questions.
+- **Multi-vantage monitoring** — second blackbox on the VPS (or external) to triangulate "target down" vs "path from home down" when checkpoint probes dip. See context.md Learning backlog (filed from Quest 6 mtr investigation).
+- **Dead-man's-switch for VPS/Prom outages** — in-stack alerts can't fire when the stack itself dies. Likely addressed by the second Proxmox node running a tiny external Prom that watches the main one.
+- **Pi-hole app password** — `/etc/pihole_exporter/pihole_password` on the pihole LXC currently contains the admin password; generate a scoped app password via `POST /api/auth/app` and swap. See runbook 07 Quest 7.
 
 **Known gap (not a topology issue, but relevant context):** no root password or SSH is set up on the `ts` LXC yet — only reachable via `pct enter` from the Proxmox host console. The host being on the tailnet directly means this gap is less urgent (you can reach the host via tailnet SSH, then `pct enter` from there) but still worth closing. Tracked in `context.md`.
 
@@ -114,6 +117,7 @@ graph TB
 
 | Date | Change |
 | --- | --- |
+| 2026-11-28 | **Observability stack landed (runbook 07 — Operation Eyes Everywhere complete).** Current diagram updated: `ts` LXC now annotated as subnet router advertising `192.168.50.0/24` + blackbox_exporter + node_exporter; `pihole` LXC gains `node_exporter + pihole-exporter :9617`; HP gains `node_exporter :9100`; VPS gains `Prom + Grafana + Alertmanager + alert-translator + node_exporter`; "Future LXCs" placeholder tightened to name the actual planned ones (second Pi-hole, CI server, second Proxmox node). Tailnet-overlay "Still open" section rewritten: subnet router / Split DNS / scrape-intermediary role promoted to resolved rows with dates and runbook pointers; new open items added for HA DNS, multi-vantage monitoring, dead-man's-switch, and the Pi-hole app-password follow-up. As-of date bumped to 2026-11-28; intro paragraph expanded to one-sentence observability summary. |
 | 2026-10-19 | Pi-hole LXC (103, 192.168.50.5) added to the current diagram, with a new dashed "DHCP: DNS=192.168.50.5" edge from TP-Link to the LXC making the service pattern explicit. HP reservation at `.10` promoted from "planned" to done in the HP node label. The "Future LXCs" placeholder trimmed (Pi-hole removed from the list). Notes updated: the earlier "if the AirFiber blocks custom DNS…" entry replaced with a concrete description of the Pi-hole DNS setup — Primary = `.5`, Secondary deliberately blank, local records sourced from `services/pihole/hosts`, AirFiber side unaffected. HP/Pi-hole reservation note consolidated into one line referencing the "don't hardcode in guest configs" lesson. "Still open: subnet router" tightened — Pi-hole landing makes the phone-reaches-lab-DNS question concrete and names split-DNS as the next step. |
 | 2026-10-18 | `wizmood` LXC (102) added to current diagram alongside the existing `ts` LXC; previously-unnamed VMs/LXCs block split into three nodes — `ts`, `wizmood`, and "Future LXCs" placeholder. New BULB node on the home subnet (192.168.31.215) with a dashed "unicast UDP via NAT" edge from `wizmood`. New dashed edge from Mac to `wizmood` for the audio-envelope UDP feed. Notes section adds entries explaining cross-subnet unicast vs. broadcast behaviour and the audio-tap packet shape. |
 | 2026-10-14 | HP host joined to the tailnet directly — second tailnet node on the box alongside the `ts` LXC. Tailnet overlay updated: HP node promoted from "not yet joined" (dashed/greyed) to a first-class peer with `done` styling; `same physical box` edge kept but reframed as informational rather than a dependency. "Still open: Tailscale on host" removed from the open-items list. Subnet-router question updated to list both candidates (`ts` LXC or HP host) rather than defaulting to the LXC. New gotcha added for `ip_forward` sysctl. |

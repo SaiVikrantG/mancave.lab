@@ -17,8 +17,8 @@
 A monitoring adventure in 3 acts, 9 quests, and 1 real boss fight (a self-induced alert).
 **Class:** Homelab Journeyman (Lv. 6 — just dinged after Pi-hole)
 **Party:** you, the HP, the `ts` LXC, the VPS, and chckpoint standing in the back pretending it exposes `/metrics` already
-**Final boss:** The Silent Oracle, who stores every truth but refuses to tell you when it changes
-**Reward:** a Grafana you can open from your phone showing graphs of everything, and a phone that buzzes when something's on fire.
+**Final boss:** The Silent Oracle, who stores every truth but refuses to tell you when it changes *— defeated 2026-11-28* ✅
+**Reward:** a Grafana you can open from your phone showing graphs of everything, and a phone that buzzes when something's on fire. *— claimed* 🏆
 
 ## 🎒 Loadout check
 
@@ -43,9 +43,9 @@ A monitoring adventure in 3 acts, 9 quests, and 1 real boss fight (a self-induce
 | II | 6 | Watch Outward (blackbox_exporter — first lab-watches-VPS link) | [x] |
 | II | 7 | Count the Queries (`eko/pihole-exporter`) | [x] |
 | III | 8 | Teach the Oracle to Speak (Alertmanager rules + ntfy) | [x] |
-| III | ⚔️ | **Boss:** induce a real alert, phone buzzes, oracle wakes you | [ ] |
-| III | 9 | Mark the Timeline (Grafana annotations from CLI) | [ ] |
-| III | 🎁 | Loot collection (topology + context + commit) | [ ] |
+| III | ⚔️ | **Boss:** induce a real alert, phone buzzes, oracle wakes you | [x] |
+| III | 9 | Mark the Timeline (Grafana annotations from CLI) | [~] *deferred* |
+| III | 🎁 | Loot collection (topology + context + commit) | [x] |
 
 ---
 
@@ -430,16 +430,43 @@ Induce a real alert on purpose — e.g. stop node_exporter on `wizmood` for 5 mi
 
 If the alert fires but ntfy doesn't ping → webhook config. If ntfy pings but the body is unreadable → templating. If no alert fires at all → the rule's eval window or `for:` clause is wrong.
 
-### 🎯 Quest 9 — Mark the Timeline (+80 XP)
+### 🎯 Quest 9 — Mark the Timeline (+80 XP) — *deferred*
 
-*To be fleshed out.* `lab annotate "message"` wrapper script in `services/grafana/bin/`. Grafana API token with Editor scope. Examples: deploy markers, experiment start/end windows, config changes you want to compare before/after.
+**Status: intentionally deferred, not abandoned.** A `lab annotate "deployed chckpoint v2"` CLI that POSTs to Grafana's annotations API is genuinely useful *if* deploys become frequent enough to justify the keystroke. At current deploy cadence (sporadic chckpoint pushes), Grafana's built-in UI annotations suffice. ~30 min of bash + curl + an API token whenever actual deploy frequency motivates it. Shape sketch preserved here for Future You:
 
-### 🎁 Loot collection (+100 XP)
+```bash
+# services/grafana/bin/lab-annotate
+# Usage: lab-annotate "deploy v2" [--tag deploy] [--tag chckpoint]
+# POST to Grafana /api/annotations with { time: now_ms, text, tags: [...] }
+# API token lives in ~/.config/mancave-lab/grafana-token (chmod 600)
+```
 
-- Add Prom + Grafana + Alertmanager + blackbox + pihole-exporter nodes to `topology.md`
-- Changelog entry in `context.md`: stack built, subnet router landed, first alert fired on date X
-- Commit everything under `services/prometheus/`, `services/grafana/`, `services/alertmanager/`, plus this runbook
-- Achievement 🏆 **"Codified"** — `git status` clean, `main` has the whole arc.
+### 🎁 Loot collection (+100 XP) ✅
+
+- [x] `topology.md` updated — observability stack on VPS, node_exporters on every host, blackbox on ts as subnet router, pihole-exporter on pihole LXC. "Still open" section rewritten: subnet router / Split DNS / scrape-intermediary resolved; new opens for HA DNS, multi-vantage monitoring, dead-man's-switch, Pi-hole app password.
+- [x] `context.md` changelog entries landed as each quest closed (dated, with gotchas inline): Quests 1, 2, 3, 4, 5, 6, 7, 8 + post-Q8 alert-translator ship.
+- [x] All config under `services/observability/` (prometheus, alertmanager, grafana, alert-translator) committed to `main` in small, reviewable chunks.
+- [x] Two major Learning backlog entries filed from Quest 6's mtr investigation (traceroute/mtr deep-dive + multi-vantage monitoring strategy).
+- [x] Operation Eyes Everywhere: every quest cleared or consciously deferred. Runbook 07 closes.
+
+🏆 **Achievement: "Codified"** — `git status` clean, every piece of the stack reproducible from Git, every decision + gotcha captured in writing so Future You doesn't re-discover them.
+
+---
+
+## 📜 Operation Eyes Everywhere — Retrospective
+
+**Shipped.** Prometheus + Grafana + Alertmanager + custom Go alert-translator on VPS, scraping node_exporter on 4 hosts, blackbox_exporter on ts, pihole-exporter on the pihole LXC, over the tailnet via ts's subnet route. 8 alert rules firing on real conditions; notifications land on phone as human-readable ntfy pushes with severity emoji and formatted bodies. Full fire-AND-resolve pipeline verified via controlled boss fight.
+
+**The two investigations that mattered most:**
+
+1. **Quest 6's mtr rabbit hole.** blackbox probe to `checkpoint.vikrant.app` flapping led to a full-stack network forensics session — discovered checkpoint is behind Cloudflare (hop 20 = `172.67.171.248`), discovered 40-90% intermittent packet loss on international transit between Jio AirFiber and Cloudflare's edge. The target wasn't down; the **path from home ISP** was lossy. Reframed "is my service down?" into "is it down *from this vantage?*" — which seeded two Learning backlog entries and the planned multi-vantage monitoring design.
+2. **The inode-replace trap, twice.** Single-file bind mounts + `git pull` atomic rename = container reads from an orphan inode. First surfaced in Quest 4 (Prom's config), fixed by `docker compose restart prometheus`. Resurfaced post-Quest-8 (Alertmanager's config), where plain restart wasn't enough and only `docker compose up -d --force-recreate alertmanager` cleared it. General pattern: any action that creates a NEW container works; SIGHUP or plain restart of the existing container doesn't.
+
+**Deliberate out-of-scopes that survived the whole runbook:** Loki/log aggregation, cAdvisor container metrics, VPS Pi-hole replica, custom chckpoint business metrics, chckpoint repo edits, Pushgateway, Quest 9's annotate CLI.
+
+**Natural follow-up: Runbook 08 — "Second Proxmox node + HA DNS + multi-vantage monitoring."** Resolves the HA DNS Open question, unblocks the multi-vantage design, creates a natural home for the dead-man's-switch watchdog, and lands the second Pi-hole. Already mapped out in context.md.
+
+**Final state.** Dashboards you can glance at. Alerts that wake you. A translator that makes the alerts readable. A runbook that walks Future You from empty VPS to live stack in a day or two. 🎉
 
 ---
 
@@ -466,6 +493,7 @@ Reproduced here because they bite again every time:
 
 | Date | Entry |
 |---|---|
+| 2026-11-28 | **Operation Eyes Everywhere complete.** Act III wrapped: Quest 8 cleared (8 alerts, boss fight passed), post-Q8 Go alert-translator shipped (fixed the ugly-JSON notifications), Quest 9 (annotate CLI) deferred with shape preserved, Loot collection done — topology.md updated, context.md changelog complete, retrospective written. Runbook closes. Natural follow-up filed as Runbook 08 (second Proxmox node + HA DNS + multi-vantage monitoring). |
 | 2026-10-21 | Runbook created. Quest 1 (subnet router on `ts`) written and ready to execute; Quests 2–9 stubbed. |
 | 2026-11-11 | Quest 1 cleared. `ts` advertises `192.168.50.0/24`, VPS accepts routes (`--accept-routes --ssh`, SSH flag preserved thanks to Tailscale's reset-check), end-to-end verified: `tailscale ping` returns subnet-route pongs, `curl http://192.168.50.5/admin/` returns 302 from VPS. Added gotchas: Tailscale 1.60+ catches the flag-eater; subnet routes live in kernel routing table 52 (not main), so `ip route` alone won't show them; UDP GRO warning is cosmetic at lab scale. `--accept-dns=false` on `ts` preserved Pi-hole as resolver (resolv.conf = `192.168.50.5`, not MagicDNS). |
 | 2026-11-14 | Quest 2 cleared. Observability stack live on VPS: `prom/prometheus:v3.16.0`, `grafana/grafana-oss:13.0.2`, `prom/alertmanager:v0.35.0`, all bound to `100.113.225.49` (tailnet IP), all three health endpoints return OK from Mac, `nmap -Pn -p 9090,3000,9093 <vps-public>` reports all three `filtered` (no public leak). Deployed via `vikrant`-user sparse-checkout of `mancave.lab` repo on VPS (deploy key, `services/observability` only). Compose joins `deploy_default` (chckpoint's network, external) so future Prom scrapes of chckpoint work by container name. New gotchas: don't guess image tags — always verify against hub.docker.com's tags API before committing (we burned a round-trip on a plausible-but-fake `grafana/grafana-oss:13.3.1`). Docker group membership = root-equivalent on the host via `/var/run/docker.sock`; `newgrp` refreshes group creds in-place after `usermod -aG`. |
