@@ -352,7 +352,7 @@ So: target isn't actually down. The **public-internet path** from home ISP to Cl
 6. systemd unit mirrors the node_exporter/blackbox hardening block (NoNewPrivileges, ProtectSystem=strict, etc.) plus an explicit `ReadOnlyPaths=/etc/pihole_exporter` so the hardened sandbox can still read the password file.
 7. nftables on pihole LXC: amended the existing `dport { 22, 53, 80, 9100 } accept` set to include `9617` — same pattern as Quest 3 added 9100.
 8. Added a `pihole` scrape job to `prometheus.yml` (no relabel dance needed — this is a normal direct scrape).
-9. Imported Grafana community dashboard **10176** ("Pi-hole Exporter", maintained by `eko/pihole-exporter`'s own author Vincent Composieux). Dashboard JSON was clean out of the box — only `${DS_PROMETHEUS}` template var, no baked-in UIDs, no jq fix-up needed. First community dashboard this runbook has imported without surgery.
+9. Imported Grafana community dashboard **10176** ("Pi-hole Exporter", maintained by `eko/pihole-exporter`'s own author Vincent Composieux). Panel queries worked immediately — their `${DS_PROMETHEUS}` references fall back to our default Prom. But the dashboard's **template variable** (`node`, which populates the host dropdown) *also* had `datasource: "${DS_PROMETHEUS}"` — and variable-level datasource refs don't fall back the same way query-level ones do. Result: `node` dropdown empty, every panel showed "No data" despite metrics flowing fine. Same `jq` walk-and-rewrite as the Caddy/Go/Blackbox dashboards fixed it.
 
 **Boss mechanics encountered.**
 
@@ -361,7 +361,9 @@ So: target isn't actually down. The **public-internet path** from home ISP to Cl
 - **Secret handling discipline** — using `-pihole_password_file=` instead of `-pihole_password=` keeps the password out of `ps aux`, journal logs, and systemd `ExecStart=` records. The file is `chmod 600` + owned by the service user; even root processes running under the exporter's sandbox can't leak it to shell history.
 - **systemd `ProtectSystem=strict` + a password file in `/etc/`.** By default `ProtectSystem=strict` makes `/etc` read-only. Reading the password file would still work (read-only is fine; we're not writing). But if we ever wanted the exporter to write anything under `/etc/pihole_exporter/`, we'd need to add it to `ReadWritePaths=`. Not currently needed; captured as "know this if you add state to that dir later."
 
-**New gotcha captured:** `sudo -u pihole_exporter tee /etc/pihole_exporter/pihole_password` is the clean incantation for writing a secret file as the right user — not `sudo tee` + `chown`, which creates a file briefly owned by root (small race window). Minor but worth the muscle memory.
+**New gotchas captured:**
+- `sudo -u pihole_exporter tee /etc/pihole_exporter/pihole_password` is the clean incantation for writing a secret file as the right user — not `sudo tee` + `chown`, which creates a file briefly owned by root (small race window). Minor but worth the muscle memory.
+- **Grafana template variables don't inherit the "default datasource" fallback that panel queries do.** A panel query with `datasource: "${DS_PROMETHEUS}"` silently resolves to the default Prom at render time. A *template variable* with the same datasource ref doesn't — it returns empty values. So every panel reading that variable shows "No data" even though the actual metrics are present. Always `jq`-rewrite both query-level AND variable-level datasource refs when provisioning community dashboards. First time this specific trap bit; adding to the standard dashboard-import recipe.
 
 **Known follow-up:** generate a Pi-hole app password via `POST /api/auth/app` and swap the admin password for it in `/etc/pihole_exporter/pihole_password`. App password is revocable without rotating admin credentials.
 
