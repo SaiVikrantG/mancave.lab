@@ -10,12 +10,13 @@ route:
   repeat_interval: 6h      # resend reminders if alert still firing after this
 
 receivers:
-  # ntfy.sh webhook. URL parameters inject title + priority + tags into the ntfy
-  # notification. The body is Alertmanager's raw JSON payload — readable but not
-  # pretty. Follow-up: add a translator sidecar for nicer formatting.
+  # alert-translator sidecar reformats Alertmanager's raw JSON into readable
+  # ntfy notifications (title derived from alertname+severity, priority mapped
+  # from severity, body from annotation.description). Translator itself POSTs
+  # to the real ntfy.sh topic. See services/observability/alert-translator/.
   - name: ntfy
     webhook_configs:
-      - url: 'https://ntfy.sh/mancave-lab-alerts-x7k9?title=mancave.lab+alert&priority=high&tags=warning,rotating_light'
+      - url: 'http://alert-translator:5000/'
         send_resolved: true
 
 inhibit_rules: []

@@ -74,6 +74,20 @@ services:
       - "100.113.225.49:9093:9093"
     networks:
       - observability_net
+    depends_on:
+      - alert-translator
+
+  # Tiny Go service that translates Alertmanager's raw JSON webhook payloads
+  # into readable ntfy notifications (title, priority, tags, formatted body).
+  # Built from source in ./alert-translator/.
+  alert-translator:
+    build: ./alert-translator
+    container_name: alert-translator
+    restart: unless-stopped
+    environment:
+      - NTFY_URL=https://ntfy.sh/mancave-lab-alerts-x7k9
+    networks:
+      - observability_net
 
   node-exporter:
     image: prom/node-exporter:v1.12.1
