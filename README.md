@@ -40,3 +40,11 @@ November 21st, 2026:
 Dashboards are up!
 
 <img src="public/Screenshot 2026-11-21 at 12.16.45 PM.png" alt="Dashboard Setup" style="width: 100%; max-width: 800px; border-radius: 4px;" />
+
+---
+
+November 24th, 2026:
+
+HP went down :(
+Tried replacing the dead(I believe) CMOS cell inside, ended up taking out the battery for now!
+<img src="public/preview.webp" alt="Motherboard" style="width: 100%; max-width: 800px; border-radius: 4px;" />
