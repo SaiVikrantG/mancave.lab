@@ -9,6 +9,7 @@
 # will be overwritten the next time this file is deployed.
 
 192.168.50.10   pve.mancave.lab
+192.168.50.11   pve2.mancave.lab
 192.168.50.5    pihole.mancave.lab
 192.168.50.102  ts.mancave.lab
 192.168.50.104  wizmood.mancave.lab
