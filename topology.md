@@ -10,7 +10,7 @@ Living diagram of the homelab's physical and logical wiring. Update whenever the
 
 ## Current: double NAT with isolated lab subnet
 
-*As of 2026-11-28. HP, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC serves DNS for the lab since 2026-10-19 (see runbook 06). **Observability stack went live 2026-11 (runbook 07): VPS runs Prometheus + Grafana + Alertmanager + alert-translator; node_exporter on every host and LXC; blackbox_exporter on ts; pihole-exporter on the pihole LXC; alerts route via Alertmanager → alert-translator → ntfy.sh → phone. `ts` LXC also became the subnet router advertising 192.168.50.0/24 to the tailnet, which is how the VPS scrapes lab targets.***
+*As of 2026-12-05. **Second Proxmox host `pve2` (ASUS X515JA, 192.168.50.11) joined the lab subnet via a USB-C gigabit NIC into a TP-Link LAN port; standalone, not clustered, not yet on the tailnet (see runbook 08).** HP, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC serves DNS for the lab since 2026-10-19 (see runbook 06). **Observability stack went live 2026-11 (runbook 07): VPS runs Prometheus + Grafana + Alertmanager + alert-translator; node_exporter on every host and LXC; blackbox_exporter on ts; pihole-exporter on the pihole LXC; alerts route via Alertmanager → alert-translator → ntfy.sh → phone. `ts` LXC also became the subnet router advertising 192.168.50.0/24 to the tailnet, which is how the VPS scrapes lab targets.***
 
 ```mermaid
 graph LR
@@ -21,7 +21,8 @@ graph LR
     TSLXC[LXC 101: ts<br/>Tailscale + subnet router<br/>advertises 192.168.50.0/24<br/>node_exporter + blackbox :9115]
     WIZLXC[LXC 102: wizmood<br/>Spotify → WiZ bulb<br/>nftables egress firewall<br/>dashboard :8080<br/>audio-tap UDP :38900]
     PIHOLE[LXC 103: pihole<br/>192.168.50.5 reserved<br/>lab DNS + ad/tracker block<br/>upstream 1.1.1.1/1.0.0.1<br/>node_exporter + pihole-exporter :9617]
-    FUTURE[Planned:<br/>second Pi-hole LXC,<br/>CI server LXC,<br/>second Proxmox node]
+    PVE2[ASUS X515JA<br/>Proxmox VE 9.3.1<br/>pve2.mancave.lab<br/>vmbr0: 192.168.50.11 static<br/>USB-C gigabit NIC enx&lt;MAC&gt;<br/>standalone, not clustered]
+    FUTURE[Planned:<br/>second Pi-hole LXC on pve2,<br/>CI server LXC]
     BULB[Philips WiZ bulb<br/>192.168.31.215<br/>UDP :38899]
     VPS[VPS<br/>checkpoint.vikrant.app<br/>Prom + Grafana + Alertmanager<br/>+ alert-translator + node_exporter]
     PHONE[Phone]
@@ -34,6 +35,7 @@ graph LR
     JIO -- Wi-Fi --- MAC
     JIO -- AirFiber LAN → TP-Link WAN --- TPL
     TPL -- Ethernet --- HP
+    TPL -- "USB-C gigabit NIC (100 Mbps at TP-Link port)" --- PVE2
     TPL -. backup Wi-Fi .- MAC
     HP --- TSLXC
     HP --- WIZLXC
@@ -58,6 +60,7 @@ graph LR
 - Home devices on 192.168.31.0/24 cannot reach the lab subnet directly; access from the phone goes over the tailnet.
 - The Mac is dual-homed: AirFiber Wi-Fi for everyday internet (192.168.31.x), USB-Ethernet dongle into the TP-Link when lab admin access is needed (192.168.50.x). Service Order on the Mac keeps Wi-Fi as the default internet route so sites still load while plugged into the TP-Link.
 - HP reserved at 192.168.50.10 on the TP-Link (MAC `c8:d9:d2:93:53:93`). Pi-hole reserved at 192.168.50.5. Both outside the DHCP pool (.100–.199). Reservations are the source of truth; static configs inside guests are avoided (bit us when the subnet changed — see context changelog 2026-10-14).
+- **pve2 has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is 100 Mbps**, capped by the TP-Link's 10/100 ports, not the adapter. Until pve2 joins the tailnet it is reachable remotely only through the `ts` LXC's subnet route.
 - TP-Link must be on its **WAN port** (not a LAN port) for it to actually route/NAT; this bit us during setup.
 - **Lab DNS = Pi-hole.** TP-Link DHCP hands out `192.168.50.5` as Primary DNS; Secondary is deliberately blank (single Pi-hole with no replica — a public secondary would be hit unpredictably and break lab-name resolution). Pi-hole holds local records for `pve.mancave.lab`, `pihole.mancave.lab`, `ts.mancave.lab`, `wizmood.mancave.lab`; everything else forwards to Cloudflare. Records are reproducible from `services/pihole/hosts` in the repo. The AirFiber side (192.168.31.x) is unaffected — home devices and the WiZ bulb still use whatever the AirFiber hands them.
 - TP-Link's own 2.4 GHz Wi-Fi (SSID `mancave-lab`) is enabled as a backup path to reach `192.168.50.x` from the Mac or phone when no cable is at hand. Not fast (10/100 and 2.4 GHz only), but useful when the dongle isn't plugged in.
@@ -106,7 +109,7 @@ graph TB
 
 **Still open:**
 
-- **HA DNS / Tier 2 service discovery** — Pi-hole is a SPOF for lab DNS (and therefore for all lab-target scrapes). Direction: second Pi-hole on a planned second Proxmox node with Teleporter/Ansible config sync; TP-Link DHCP hands out both as DNS servers. See context.md Open questions.
+- **HA DNS / Tier 2 service discovery** — Pi-hole is a SPOF for lab DNS (and therefore for all lab-target scrapes). Direction: second Pi-hole on the new second Proxmox node (`pve2`, installed 2026-12-05) with Teleporter/Ansible config sync; TP-Link DHCP hands out both as DNS servers. See context.md Open questions.
 - **Multi-vantage monitoring** — second blackbox on the VPS (or external) to triangulate "target down" vs "path from home down" when checkpoint probes dip. See context.md Learning backlog (filed from Quest 6 mtr investigation).
 - **Dead-man's-switch for VPS/Prom outages** — in-stack alerts can't fire when the stack itself dies. Likely addressed by the second Proxmox node running a tiny external Prom that watches the main one.
 - **Pi-hole app password** — `/etc/pihole_exporter/pihole_password` on the pihole LXC currently contains the admin password; generate a scoped app password via `POST /api/auth/app` and swap. See runbook 07 Quest 7.
@@ -117,6 +120,7 @@ graph TB
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | **Second Proxmox host `pve2` added.** New `PVE2` node in the current diagram (ASUS X515JA, PVE 9.3.1, 192.168.50.11 static) with a physical edge from the TP-Link labelled as a USB-C gigabit NIC capped at 100 Mbps by the router's ports. "Planned" placeholder trimmed: second Proxmox node removed, second Pi-hole now noted as targeting pve2. New note explaining the no-Ethernet/USB NIC setup, `enx<MAC>` naming and the static + reservation + Pi-hole record trio. HA DNS open item updated to point at pve2. Tailnet overlay unchanged: pve2 is not yet a peer. As-of date bumped to 2026-12-05. |
 | 2026-11-28 | **Observability stack landed (runbook 07 — Operation Eyes Everywhere complete).** Current diagram updated: `ts` LXC now annotated as subnet router advertising `192.168.50.0/24` + blackbox_exporter + node_exporter; `pihole` LXC gains `node_exporter + pihole-exporter :9617`; HP gains `node_exporter :9100`; VPS gains `Prom + Grafana + Alertmanager + alert-translator + node_exporter`; "Future LXCs" placeholder tightened to name the actual planned ones (second Pi-hole, CI server, second Proxmox node). Tailnet-overlay "Still open" section rewritten: subnet router / Split DNS / scrape-intermediary role promoted to resolved rows with dates and runbook pointers; new open items added for HA DNS, multi-vantage monitoring, dead-man's-switch, and the Pi-hole app-password follow-up. As-of date bumped to 2026-11-28; intro paragraph expanded to one-sentence observability summary. |
 | 2026-10-19 | Pi-hole LXC (103, 192.168.50.5) added to the current diagram, with a new dashed "DHCP: DNS=192.168.50.5" edge from TP-Link to the LXC making the service pattern explicit. HP reservation at `.10` promoted from "planned" to done in the HP node label. The "Future LXCs" placeholder trimmed (Pi-hole removed from the list). Notes updated: the earlier "if the AirFiber blocks custom DNS…" entry replaced with a concrete description of the Pi-hole DNS setup — Primary = `.5`, Secondary deliberately blank, local records sourced from `services/pihole/hosts`, AirFiber side unaffected. HP/Pi-hole reservation note consolidated into one line referencing the "don't hardcode in guest configs" lesson. "Still open: subnet router" tightened — Pi-hole landing makes the phone-reaches-lab-DNS question concrete and names split-DNS as the next step. |
 | 2026-10-18 | `wizmood` LXC (102) added to current diagram alongside the existing `ts` LXC; previously-unnamed VMs/LXCs block split into three nodes — `ts`, `wizmood`, and "Future LXCs" placeholder. New BULB node on the home subnet (192.168.31.215) with a dashed "unicast UDP via NAT" edge from `wizmood`. New dashed edge from Mac to `wizmood` for the audio-envelope UDP feed. Notes section adds entries explaining cross-subnet unicast vs. broadcast behaviour and the audio-tap packet shape. |
