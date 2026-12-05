@@ -10,7 +10,7 @@
 - Admin access to the TP-Link UI and the Pi-hole UI
 - Repo clean on `main`
 
-**Hardware used (2026-12-05):** ASUS X515JA (label X515JA-EJ322TS, made Dec 2020). CPU likely i3-1005G1; owner reports 8 GB RAM; disk unconfirmed. Verify on the node with `lscpu`, `free -h`, `lsblk`, then update `context.md`.
+**Hardware used (2026-12-05):** ASUS X515JA (label X515JA-EJ322TS, made Dec 2020). CPU likely i3-1005G1; 8 GB RAM (verified); disk unconfirmed. Verify on the node with `lscpu`, `free -h`, `lsblk`, then update `context.md`.
 
 **Expected time:** 60–90 min, plus extra if the NIC-name gotcha (step 5) bites.
 
@@ -142,4 +142,4 @@ Update the pve2 row in `context.md` (CPU, RAM, disk, whether a RAM upgrade is po
 
 - [ ] `tailscale up` on pve2 (optional second path in; today it is reachable via the `ts` subnet route)
 - [ ] Decide: cluster with `pve` (two nodes need a QDevice for a third vote) or stay standalone
-- [ ] Record verified CPU/RAM/disk and decide on a RAM upgrade
+- [ ] Record verified CPU and disk (RAM confirmed at 8 GB) and decide on a RAM upgrade
