@@ -140,6 +140,9 @@ Update the pve2 row in `context.md` (CPU, RAM, disk, whether a RAM upgrade is po
 
 ## Open items after this runbook
 
-- [ ] `tailscale up` on pve2 (optional second path in; today it is reachable via the `ts` subnet route)
+- [x] `tailscale up --accept-dns=false` on pve2 (2026-12-13). Verify with `tailscale status` and `tailscale ping pve`. Use the peer's tailnet name or `100.x` IP: `pve.mancave.lab` gives "no matching peer" because it is a LAN address, not a peer.
+- [x] Key expiry disabled for pve2 in the Tailscale admin console
+- [x] `--accept-dns` decided: yes, to match the HP. Apply with `tailscale set --accept-dns=true`, then check `/etc/resolv.conf` and that `dig +short pve.mancave.lab` still resolves
+- [ ] Decide auto-update (the HP has Apply on; `tailscale set --auto-update=false` stops unattended `tailscaled` restarts)
 - [ ] Decide: cluster with `pve` (two nodes need a QDevice for a third vote) or stay standalone
 - [ ] Record verified CPU and disk (RAM confirmed at 8 GB) and decide on a RAM upgrade

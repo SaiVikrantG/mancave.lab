@@ -1,4 +1,5 @@
-# Local DNS records for mancave.lab, served by the Pi-hole LXC (vmid 103, 192.168.50.5).
+# Local DNS records for mancave.lab, served by both Pi-hole LXCs: pihole (vmid 103, 192.168.50.5)
+# and pihole2 (vmid 201 on pve2, 192.168.50.6). Deploy the same file to both.
 # One record per line: "<ip> <hostname>". Blank lines and lines starting with # are ignored.
 #
 # Source of truth: this file. Pi-hole v6 reads from /etc/pihole/pihole.toml's dns.hosts array,
@@ -11,6 +12,7 @@
 192.168.50.10   pve.mancave.lab
 192.168.50.11   pve2.mancave.lab
 192.168.50.5    pihole.mancave.lab
+192.168.50.6    pihole2.mancave.lab
 192.168.50.102  ts.mancave.lab
 192.168.50.104  wizmood.mancave.lab
 100.113.225.49  vps.mancave.lab
