@@ -127,7 +127,7 @@ graph TB
 
 **Still open:**
 
-- **3-node cluster formation** — decided 2026-12-26: `pve` + `pve2` + `pve3` form cluster `mancave`. Three nodes give natural quorum (no QDevice). Not yet formed; pve3 not yet on the tailnet.
+- ~~3-node cluster formation~~ — **done 2026-12-27.** Cluster `mancave` formed: pve + pve2 + pve3, quorum 2 of 3, knet transport, secure auth.
 - **pve3 follow-ups** — auto-update choice TBD, no LXCs yet.
 - **Tier 2 service discovery** — move DHCP from TP-Link to Pi-hole/dnsmasq so DNS follows leases automatically. HA DNS itself is done (see Resolved, runbook 09).
 - **pihole2 follow-ups** — no node_exporter or pihole-exporter on it yet, so `HostDown`/`PiholeDown` do not cover it; no settings sync between the two Pi-holes (records are shared via `hosts`, but blocklists and settings can drift); re-run the failover test from the `wizmood` LXC, where a `getent` looked stuck during the first test (unexplained, likely the normal resolver delay). Both resolvers share one TP-Link and one inverter, so this covers node/Pi-hole failures, not a power or router outage.
