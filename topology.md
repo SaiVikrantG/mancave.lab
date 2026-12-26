@@ -17,6 +17,7 @@ graph LR
     INET((Internet))
     JIO[Jio AirFiber<br/>192.168.31.0/24<br/>home LAN, CGNAT]
     TPL[TP-Link WR841N v14<br/>WAN: DHCP from AirFiber<br/>LAN: 192.168.50.0/24<br/>router mode + DHCP<br/>Wi-Fi SSID: mancave-lab]
+    SW[TP-Link SG108E<br/>8-port gigabit switch<br/>flat L2, no VLANs<br/>uplink to WR841N at 100 Mbps]
     HP[HP Pavilion<br/>Proxmox VE 9.3.1<br/>pve.mancave.lab<br/>vmbr0: 192.168.50.10 reserved<br/>node_exporter :9100]
     TSLXC[LXC 101: ts<br/>Tailscale + subnet router<br/>advertises 192.168.50.0/24<br/>node_exporter + blackbox :9115]
     WIZLXC[LXC 102: wizmood<br/>Spotify → WiZ bulb<br/>nftables egress firewall<br/>dashboard :8080<br/>audio-tap UDP :38900]
@@ -36,9 +37,10 @@ graph LR
     JIO --- BULB
     JIO -- Wi-Fi --- MAC
     JIO -- AirFiber LAN → TP-Link WAN --- TPL
-    TPL -- Ethernet --- HP
-    TPL -- "USB-C gigabit NIC (100 Mbps at TP-Link port)" --- PVE2
-    TPL -- Ethernet --- PVE3
+    TPL -- "LAN port (100 Mbps uplink)" --- SW
+    SW -- Ethernet gigabit --- HP
+    SW -- "USB-C gigabit NIC" --- PVE2
+    SW -- Ethernet gigabit --- PVE3
     TPL -. backup Wi-Fi .- MAC
     HP --- TSLXC
     HP --- WIZLXC
@@ -66,7 +68,8 @@ graph LR
 - The Mac is dual-homed: AirFiber Wi-Fi for everyday internet (192.168.31.x), USB-Ethernet dongle into the TP-Link when lab admin access is needed (192.168.50.x). Service Order on the Mac keeps Wi-Fi as the default internet route so sites still load while plugged into the TP-Link.
 - HP reserved at 192.168.50.10 on the TP-Link (MAC `c8:d9:d2:93:53:93`). Pi-hole reserved at 192.168.50.5. Both outside the DHCP pool (.100–.199). Reservations are the source of truth; static configs inside guests are avoided (bit us when the subnet changed — see context changelog 2026-10-14).
 - **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation). Wired Ethernet directly to a TP-Link LAN port (100 Mbps ceiling). Not yet on the tailnet, no LXCs, no node_exporter yet. 3-node cluster `mancave` planned but not yet formed.
-- **pve2 has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is 100 Mbps**, capped by the TP-Link's 10/100 ports, not the adapter. pve2 joined the tailnet on 2026-12-13, so it is reachable remotely directly as well as through the `ts` LXC's subnet route.
+- **SG108E gigabit switch** sits between the TP-Link router and all three Proxmox hosts. The uplink from a TP-Link LAN port to the switch is 100 Mbps (TP-Link's 10/100 ports are the ceiling); host-to-host traffic through the switch is gigabit. Flat L2 on 192.168.50.0/24, no VLANs configured. VLAN-capable if needed later.
+- **ASUS (pve2) has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is now gigabit** through the SG108E switch (previously 100 Mbps when directly on the TP-Link's 10/100 port). pve2 joined the tailnet on 2026-12-13, so it is reachable remotely directly as well as through the `ts` LXC's subnet route.
 - TP-Link must be on its **WAN port** (not a LAN port) for it to actually route/NAT; this bit us during setup.
 - **Lab DNS = Pi-hole.** TP-Link DHCP hands out `192.168.50.5` as Primary DNS and, since 2026-12-13, `192.168.50.6` (`pihole2`, on pve2) as Secondary; Tailscale Split DNS for `mancave.lab` lists both. The secondary was left blank until a lab replica existed, because a public secondary would be hit unpredictably and break lab-name resolution. Both Pi-holes hold the same local records from `services/pihole/hosts` (pve, pve2, pihole, pihole2, ts, wizmood, vps); everything else forwards to Cloudflare. Failover was checked by stopping pihole #1: lookups kept resolving through pihole2. **`pihole2` has a static address set in its Proxmox config** (a deliberate exception to "no static configs in guests": the TP-Link kept re-issuing an old DHCP lease despite the reservation, see runbook 09 gotcha 1), and the reservation stays as a guard. Records are reproducible from `services/pihole/hosts` in the repo. The AirFiber side (192.168.31.x) is unaffected — home devices and the WiZ bulb still use whatever the AirFiber hands them.
 - TP-Link's own 2.4 GHz Wi-Fi (SSID `mancave-lab`) is enabled as a backup path to reach `192.168.50.x` from the Mac or phone when no cable is at hand. Not fast (10/100 and 2.4 GHz only), but useful when the dongle isn't plugged in.
@@ -134,7 +137,7 @@ graph TB
 
 | Date | Change |
 | --- | --- |
-| 2026-12-26 | **Dell Optiplex Micro `pve3` added.** New `PVE3` node in the current diagram (PVE 9.3.1, 192.168.50.101 DHCP reserved) with an Ethernet edge from the TP-Link. Not yet on the tailnet (no tailnet overlay entry). HP version bumped to PVE 9.3.1. "Still open" gains cluster formation and pve3 bring-up items. DNS record added to `services/pihole/hosts`; Prometheus scrape target pre-added in `prometheus.yml`. |
+| 2026-12-26 | **Dell Optiplex `pve3` + SG108E gigabit switch added.** New `PVE3` node and `SW` (TP-Link SG108E) in the current diagram. All three hosts now connect through the switch at gigabit; TP-Link uplink to the switch is 100 Mbps. PVE3 (192.168.50.101 DHCP reserved) not yet on the tailnet (no tailnet overlay entry). HP version bumped to PVE 9.3.1. ASUS link speed updated from 100 Mbps to gigabit. "Still open" gains cluster formation and pve3 bring-up items. DNS record added to `services/pihole/hosts`; Prometheus scrape target pre-added in `prometheus.yml`. |
 | 2026-12-26 | **HA subnet routing.** `pve2` (ASUS) now advertises `192.168.50.0/24` alongside the `ts` LXC, giving two independent subnet routers. IP forwarding enabled and persisted on pve2 (`/etc/sysctl.d/99-tailscale-forward.conf`). Failover tested: stopped the `ts` LXC, Grafana stayed reachable from outside the LAN via pve2's route, alerts fired only for the LXC itself and its blackbox exporter (expected). pve2 node label updated; subnet-router resolved entry rewritten for HA. |
 | 2026-12-13 | **Second Pi-hole `pihole2` added (HA DNS).** New `PIHOLE2` node (LXC 201 on pve2, `192.168.50.6`) with an edge from pve2 and a dashed DHCP edge from the TP-Link; `FUTURE` trimmed to the CI server LXC only. Lab DNS note rewritten: Secondary DNS is now `.6` (previously deliberately blank), Split DNS lists both, `pihole2` documented as a static-address exception. "Still open" HA DNS entry replaced by a Resolved entry plus a `pihole2` follow-ups entry (no exporters, no settings sync, wizmood re-test). pve2's tailnet note updated. See runbook 09. |
 | 2026-12-13 | **pve2 joined the tailnet.** `PVE2` added to the tailnet overlay as a first-class peer (`done` styling) with an edge to the HP. Prometheus scrapes it as `pve2.mancave.lab:9100` (noted on the node label). Intro wording updated; Resolved list gains a pve2 entry. |

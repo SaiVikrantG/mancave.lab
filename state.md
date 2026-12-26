@@ -1,6 +1,6 @@
 # mancave.lab — current state
 
-Homelab on three machines running Proxmox VE 9.3.1 (standalone, not yet clustered): the HP Pavilion (8 GB, 2 TB HDD, i7-8565U), `pve2` ASUS X515JA (8 GB, USB-C gigabit NIC), and `pve3` Dell Optiplex Micro (16 GB, 512 GB NVMe, i7-8700). Paired with a VPS, connected over Tailscale (pve3 not yet on the tailnet). Goal: hands-on infra practice (virtualization, IaC, monitoring, networking). Last reviewed 2026-12-26.
+Homelab on three machines running Proxmox VE 9.3.1 (standalone, not yet clustered): the HP Pavilion (8 GB, 2 TB HDD, i7-8565U), ASUS X515JA `pve2` (8 GB, USB-C gigabit NIC), and `pve3` Dell Optiplex Micro (16 GB, 512 GB NVMe, i7-8700). Paired with a VPS, connected over Tailscale (pve3 not yet on the tailnet). Goal: hands-on infra practice (virtualization, IaC, monitoring, networking). Last reviewed 2026-12-26.
 
 ## Topology
 
@@ -36,4 +36,4 @@ pve3 (pve3.mancave.lab, 192.168.50.101) — on lab subnet, not yet on tailnet
 - Dead CMOS cell (BIOS + clock reset on power loss), dead laptop battery, inverter stands in as UPS
 - Single disk, no redundancy — backups to VPS planned, not done
 - Two Pi-holes now (pihole on the HP, pihole2 on pve2), but both share one TP-Link and one inverter; no settings sync between them
-- pve2 has no built-in Ethernet (USB NIC; link is 100 Mbps behind the TP-Link's 10/100 ports)
+- ASUS (pve2) has no built-in Ethernet (USB-C gigabit NIC); now gigabit through the SG108E switch (TP-Link uplink still 100 Mbps for internet-bound traffic)
