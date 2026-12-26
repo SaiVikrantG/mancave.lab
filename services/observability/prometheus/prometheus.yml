@@ -38,6 +38,7 @@ scrape_configs:
           - 'pihole.mancave.lab:9100'
           - 'ts.mancave.lab:9100'
           - 'pve2.mancave.lab:9100'
+          - 'pve3.mancave.lab:9100'
         labels:
           environment: lab
 
