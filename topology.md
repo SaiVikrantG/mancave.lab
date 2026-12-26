@@ -67,7 +67,7 @@ graph LR
 - Home devices on 192.168.31.0/24 cannot reach the lab subnet directly; access from the phone goes over the tailnet.
 - The Mac is dual-homed: AirFiber Wi-Fi for everyday internet (192.168.31.x), USB-Ethernet dongle into the TP-Link when lab admin access is needed (192.168.50.x). Service Order on the Mac keeps Wi-Fi as the default internet route so sites still load while plugged into the TP-Link.
 - HP reserved at 192.168.50.10 on the TP-Link (MAC `c8:d9:d2:93:53:93`). Pi-hole reserved at 192.168.50.5. Both outside the DHCP pool (.100–.199). Reservations are the source of truth; static configs inside guests are avoided (bit us when the subnet changed — see context changelog 2026-10-14).
-- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation) via the SG108E switch. On the tailnet since 2026-12-27 (key expiry TBD). node_exporter running, scraped by Prometheus as `pve3.mancave.lab:9100`. No LXCs yet. 3-node cluster `mancave` planned but not yet formed.
+- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation) via the SG108E switch. On the tailnet since 2026-12-27 (key expiry off). node_exporter running, scraped by Prometheus as `pve3.mancave.lab:9100`. No LXCs yet. 3-node cluster `mancave` planned but not yet formed.
 - **SG108E gigabit switch** sits between the TP-Link router and all three Proxmox hosts. The uplink from a TP-Link LAN port to the switch is 100 Mbps (TP-Link's 10/100 ports are the ceiling); host-to-host traffic through the switch is gigabit. Flat L2 on 192.168.50.0/24, no VLANs configured. VLAN-capable if needed later.
 - **ASUS (pve2) has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is now gigabit** through the SG108E switch (previously 100 Mbps when directly on the TP-Link's 10/100 port). pve2 joined the tailnet on 2026-12-13, so it is reachable remotely directly as well as through the `ts` LXC's subnet route.
 - TP-Link must be on its **WAN port** (not a LAN port) for it to actually route/NAT; this bit us during setup.
@@ -91,7 +91,7 @@ graph TB
         TSLXC[LXC 101: ts<br/>on HP Pavilion<br/>verified 2026-10-13<br/>re-IP'd 2026-10-14]
         HP[HP Pavilion host<br/>pve.mancave.lab<br/>joined — see context changelog]
         PVE2[pve2 host<br/>pve2.mancave.lab<br/>joined 2026-12-13<br/>key expiry off]
-        PVE3[pve3 host<br/>pve3.mancave.lab<br/>joined 2026-12-27]
+        PVE3[pve3 host<br/>pve3.mancave.lab<br/>joined 2026-12-27<br/>key expiry off]
     end
 
     VPS --- PHONE
@@ -128,7 +128,7 @@ graph TB
 **Still open:**
 
 - **3-node cluster formation** — decided 2026-12-26: `pve` + `pve2` + `pve3` form cluster `mancave`. Three nodes give natural quorum (no QDevice). Not yet formed; pve3 not yet on the tailnet.
-- **pve3 follow-ups** — key expiry setting TBD, auto-update choice TBD, no LXCs yet.
+- **pve3 follow-ups** — auto-update choice TBD, no LXCs yet.
 - **Tier 2 service discovery** — move DHCP from TP-Link to Pi-hole/dnsmasq so DNS follows leases automatically. HA DNS itself is done (see Resolved, runbook 09).
 - **pihole2 follow-ups** — no node_exporter or pihole-exporter on it yet, so `HostDown`/`PiholeDown` do not cover it; no settings sync between the two Pi-holes (records are shared via `hosts`, but blocklists and settings can drift); re-run the failover test from the `wizmood` LXC, where a `getent` looked stuck during the first test (unexplained, likely the normal resolver delay). Both resolvers share one TP-Link and one inverter, so this covers node/Pi-hole failures, not a power or router outage.
 - **Multi-vantage monitoring** — second blackbox on the VPS (or external) to triangulate "target down" vs "path from home down" when checkpoint probes dip. See context.md Learning backlog (filed from Quest 6 mtr investigation).
