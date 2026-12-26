@@ -10,7 +10,7 @@ Living diagram of the homelab's physical and logical wiring. Update whenever the
 
 ## Current: double NAT with isolated lab subnet
 
-*As of 2026-12-26. **Three Proxmox hosts on the lab subnet: HP (`pve`, 192.168.50.10), ASUS (`pve2`, 192.168.50.11, USB-C gigabit NIC), and Dell Optiplex Micro (`pve3`, 192.168.50.101). All standalone — not yet clustered (3-node cluster `mancave` planned). pve3 is not yet on the tailnet.** HP, pve2, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC serves DNS for the lab since 2026-10-19 (see runbook 06). **Observability stack went live 2026-11 (runbook 07): VPS runs Prometheus + Grafana + Alertmanager + alert-translator; node_exporter on every host and LXC (not yet on pve3); blackbox_exporter on ts; pihole-exporter on the pihole LXC; alerts route via Alertmanager → alert-translator → ntfy.sh → phone. Subnet routing is HA since 2026-12-26: both the `ts` LXC and `pve2` advertise 192.168.50.0/24, with automatic failover (tested).***
+*As of 2026-12-26. **Three Proxmox hosts on the lab subnet: HP (`pve`, 192.168.50.10), ASUS (`pve2`, 192.168.50.11, USB-C gigabit NIC), and Dell Optiplex Micro (`pve3`, 192.168.50.101). All standalone — not yet clustered (3-node cluster `mancave` planned). pve3 joined the tailnet on 2026-12-27.** HP, pve2, VPS and phone meet on the tailnet; inbound from the internet is not relied on (CGNAT upstream). The install-day MacBook Internet Sharing path is retired — see runbooks 01 and 04 for how we got here. The `wizmood` LXC and its cross-subnet reach to the WiZ bulb landed 2026-10-18, see runbook 05. Pi-hole LXC serves DNS for the lab since 2026-10-19 (see runbook 06). **Observability stack went live 2026-11 (runbook 07): VPS runs Prometheus + Grafana + Alertmanager + alert-translator; node_exporter on every host and LXC; blackbox_exporter on ts; pihole-exporter on the pihole LXC; alerts route via Alertmanager → alert-translator → ntfy.sh → phone. Subnet routing is HA since 2026-12-26: both the `ts` LXC and `pve2` advertise 192.168.50.0/24, with automatic failover (tested).***
 
 ```mermaid
 graph LR
@@ -24,7 +24,7 @@ graph LR
     PIHOLE[LXC 103: pihole<br/>192.168.50.5 reserved<br/>lab DNS + ad/tracker block<br/>upstream 1.1.1.1/1.0.0.1<br/>node_exporter + pihole-exporter :9617]
     PVE2[ASUS X515JA<br/>Proxmox VE 9.3.1<br/>pve2.mancave.lab<br/>vmbr0: 192.168.50.11 static<br/>node_exporter :9100<br/>USB-C gigabit NIC enx&lt;MAC&gt;<br/>standalone, not clustered<br/>also subnet router: 192.168.50.0/24]
     PIHOLE2[LXC 201: pihole2<br/>on pve2, 192.168.50.6<br/>static in Proxmox config + TP-Link reservation<br/>secondary lab DNS, same records<br/>no exporters yet]
-    PVE3[Dell Optiplex Micro<br/>Proxmox VE 9.3.1<br/>pve3.mancave.lab<br/>192.168.50.101 DHCP reserved<br/>not yet on tailnet<br/>no LXCs yet]
+    PVE3[Dell Optiplex Micro<br/>Proxmox VE 9.3.1<br/>pve3.mancave.lab<br/>192.168.50.101 DHCP reserved<br/>node_exporter :9100<br/>no LXCs yet]
     FUTURE[Planned:<br/>CI server LXC]
     BULB[Philips WiZ bulb<br/>192.168.31.215<br/>UDP :38899]
     VPS[VPS<br/>checkpoint.vikrant.app<br/>Prom + Grafana + Alertmanager<br/>+ alert-translator + node_exporter]
@@ -67,7 +67,7 @@ graph LR
 - Home devices on 192.168.31.0/24 cannot reach the lab subnet directly; access from the phone goes over the tailnet.
 - The Mac is dual-homed: AirFiber Wi-Fi for everyday internet (192.168.31.x), USB-Ethernet dongle into the TP-Link when lab admin access is needed (192.168.50.x). Service Order on the Mac keeps Wi-Fi as the default internet route so sites still load while plugged into the TP-Link.
 - HP reserved at 192.168.50.10 on the TP-Link (MAC `c8:d9:d2:93:53:93`). Pi-hole reserved at 192.168.50.5. Both outside the DHCP pool (.100–.199). Reservations are the source of truth; static configs inside guests are avoided (bit us when the subnet changed — see context changelog 2026-10-14).
-- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation). Wired Ethernet directly to a TP-Link LAN port (100 Mbps ceiling). Not yet on the tailnet, no LXCs, no node_exporter yet. 3-node cluster `mancave` planned but not yet formed.
+- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation) via the SG108E switch. On the tailnet since 2026-12-27 (key expiry TBD). node_exporter running, scraped by Prometheus as `pve3.mancave.lab:9100`. No LXCs yet. 3-node cluster `mancave` planned but not yet formed.
 - **SG108E gigabit switch** sits between the TP-Link router and all three Proxmox hosts. The uplink from a TP-Link LAN port to the switch is 100 Mbps (TP-Link's 10/100 ports are the ceiling); host-to-host traffic through the switch is gigabit. Flat L2 on 192.168.50.0/24, no VLANs configured. VLAN-capable if needed later.
 - **ASUS (pve2) has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is now gigabit** through the SG108E switch (previously 100 Mbps when directly on the TP-Link's 10/100 port). pve2 joined the tailnet on 2026-12-13, so it is reachable remotely directly as well as through the `ts` LXC's subnet route.
 - TP-Link must be on its **WAN port** (not a LAN port) for it to actually route/NAT; this bit us during setup.
@@ -91,6 +91,7 @@ graph TB
         TSLXC[LXC 101: ts<br/>on HP Pavilion<br/>verified 2026-10-13<br/>re-IP'd 2026-10-14]
         HP[HP Pavilion host<br/>pve.mancave.lab<br/>joined — see context changelog]
         PVE2[pve2 host<br/>pve2.mancave.lab<br/>joined 2026-12-13<br/>key expiry off]
+        PVE3[pve3 host<br/>pve3.mancave.lab<br/>joined 2026-12-27]
     end
 
     VPS --- PHONE
@@ -102,12 +103,15 @@ graph TB
     HP --- PHONE
     HP --- MAC
     PVE2 --- HP
+    PVE3 --- HP
+    PVE3 --- VPS
     TSLXC -. same physical box .- HP
 
     classDef done stroke:#2a2,stroke-width:2px
     class TSLXC done
     class HP done
     class PVE2 done
+    class PVE3 done
 ```
 
 **Resolved:**
@@ -124,7 +128,7 @@ graph TB
 **Still open:**
 
 - **3-node cluster formation** — decided 2026-12-26: `pve` + `pve2` + `pve3` form cluster `mancave`. Three nodes give natural quorum (no QDevice). Not yet formed; pve3 not yet on the tailnet.
-- **pve3 bring-up** — node_exporter, tailnet join, Prometheus scrape target ready in `prometheus.yml` (will show down until installed), DNS record added to `services/pihole/hosts`.
+- **pve3 follow-ups** — key expiry setting TBD, auto-update choice TBD, no LXCs yet.
 - **Tier 2 service discovery** — move DHCP from TP-Link to Pi-hole/dnsmasq so DNS follows leases automatically. HA DNS itself is done (see Resolved, runbook 09).
 - **pihole2 follow-ups** — no node_exporter or pihole-exporter on it yet, so `HostDown`/`PiholeDown` do not cover it; no settings sync between the two Pi-holes (records are shared via `hosts`, but blocklists and settings can drift); re-run the failover test from the `wizmood` LXC, where a `getent` looked stuck during the first test (unexplained, likely the normal resolver delay). Both resolvers share one TP-Link and one inverter, so this covers node/Pi-hole failures, not a power or router outage.
 - **Multi-vantage monitoring** — second blackbox on the VPS (or external) to triangulate "target down" vs "path from home down" when checkpoint probes dip. See context.md Learning backlog (filed from Quest 6 mtr investigation).

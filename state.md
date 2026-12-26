@@ -1,6 +1,6 @@
 # mancave.lab — current state
 
-Homelab on three machines running Proxmox VE 9.3.1 (standalone, not yet clustered): the HP Pavilion (8 GB, 2 TB HDD, i7-8565U), ASUS X515JA `pve2` (8 GB, USB-C gigabit NIC), and `pve3` Dell Optiplex Micro (16 GB, 512 GB NVMe, i7-8700). Paired with a VPS, connected over Tailscale (pve3 not yet on the tailnet). Goal: hands-on infra practice (virtualization, IaC, monitoring, networking). Last reviewed 2026-12-26.
+Homelab on three machines running Proxmox VE 9.3.1 (standalone, not yet clustered): the HP Pavilion (8 GB, 2 TB HDD, i7-8565U), ASUS X515JA `pve2` (8 GB, USB-C gigabit NIC), and `pve3` Dell Optiplex Micro (16 GB, 512 GB NVMe, i7-8700). Paired with a VPS, connected over Tailscale. Goal: hands-on infra practice (virtualization, IaC, monitoring, networking). Last reviewed 2026-12-26.
 
 ## Topology
 
@@ -8,7 +8,7 @@ Homelab on three machines running Proxmox VE 9.3.1 (standalone, not yet clustere
 Phone, MacBook, VPS ── Tailnet ──┬─ HP host (pve.mancave.lab, 192.168.50.10)
                                  ├─ pve2 host (pve2.mancave.lab, 192.168.50.11)
                                  └─ via ts or pve2 → 192.168.50.0/24 (HA subnet route, behind TP-Link, behind AirFiber/CGNAT)
-pve3 (pve3.mancave.lab, 192.168.50.101) — on lab subnet, not yet on tailnet
+pve3 (pve3.mancave.lab, 192.168.50.101) — on lab subnet and tailnet
 ```
 
 ## What's up
@@ -20,7 +20,7 @@ pve3 (pve3.mancave.lab, 192.168.50.101) — on lab subnet, not yet on tailnet
 | 103  | pihole   | .5       | DNS + blocklist for the lab (`*.mancave.lab`)       |
 | 201  | pihole2  | .6 (on pve2) | Secondary DNS, same records from `services/pihole/hosts`; static address in Proxmox config; no exporters yet |
 
-**VPS:** Prometheus + Grafana + Alertmanager (compose), scraping node_exporter on HP + pve2 + pve3 + 3 LXCs + VPS (not on pihole2 yet). Also hosts my own service (`chckpoint`). HP host and `ts` LXC are independent tailnet peers. **Planned:** 3-node Proxmox cluster `mancave` (pve + pve2 + pve3); not yet formed.
+**VPS:** Prometheus + Grafana + Alertmanager (compose), scraping node_exporter on HP + ASUS + Dell + 3 LXCs + VPS (not on pihole2 yet). Also hosts my own service (`chckpoint`). HP host and `ts` LXC are independent tailnet peers. **Planned:** 3-node Proxmox cluster `mancave` (pve + pve2 + pve3); not yet formed.
 
 ## What's next (in order)
 
