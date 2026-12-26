@@ -7,14 +7,14 @@ Homelab on two old laptops running Proxmox VE (standalone, not clustered): the H
 ```
 Phone, MacBook, VPS ── Tailnet ──┬─ HP host (pve.mancave.lab, 192.168.50.10)
                                  ├─ pve2 host (pve2.mancave.lab, 192.168.50.11)
-                                 └─ via ts → 192.168.50.0/24 (lab subnet, behind TP-Link, behind AirFiber/CGNAT)
+                                 └─ via ts or pve2 → 192.168.50.0/24 (HA subnet route, behind TP-Link, behind AirFiber/CGNAT)
 ```
 
 ## What's up
 
 | vmid | LXC      | IP       | Role                                               |
 | ---- | -------- | -------- | -------------------------------------------------- |
-| 101  | ts       | .102     | Tailnet peer; advertises 192.168.50.0/24 subnet route |
+| 101  | ts       | .102     | Tailnet peer; advertises 192.168.50.0/24 subnet route (HA: pve2 also advertises) |
 | 102  | wizmood  | .104     | Spotify-reactive Philips WiZ bulb driver           |
 | 103  | pihole   | .5       | DNS + blocklist for the lab (`*.mancave.lab`)       |
 | 201  | pihole2  | .6 (on pve2) | Secondary DNS, same records from `services/pihole/hosts`; static address in Proxmox config; no exporters yet |
