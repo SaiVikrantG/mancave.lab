@@ -1,0 +1,95 @@
+// mancave.lab — Tailscale ACL policy
+// Paste into: https://login.tailscale.com/admin/acls/file
+//
+// Replaces the ENTIRE existing file — delete everything before pasting.
+// Uses acls (not grants). The existing default grants block MUST be removed
+// completely — if both acls and grants are present, traffic is allowed
+// when either one permits it, defeating the purpose.
+//
+// Principle: default deny, VPS and infra tagged, Mac/Phone untagged.
+//
+// After pasting and saving:
+//   1. Tag the VPS as "tag:vps" in the Machines page.
+//   2. Tag pve, pve2, pve3, ts LXC as "tag:infra".
+//   3. Do NOT tag Mac and Phone — they stay as autogroup:member
+//      and get full admin access.
+//   4. Run "Preview rules" to verify: pick tag:vps and confirm it
+//      cannot reach port 22 or 8006 on any lab host.
+//
+// Tagging gotcha: once tagged, a device leaves autogroup:member.
+// The ssh block below keeps Tailscale SSH working on the VPS.
+// Lab nodes don't need Tailscale SSH — you reach them via LAN SSH
+// or pct enter.
+
+{
+  "tagOwners": {
+    "tag:vps":   ["autogroup:admin"],
+    "tag:infra": ["autogroup:admin"]
+  },
+
+  "acls": [
+    // Rule 1: Your personal devices (Mac, Phone) can reach everything.
+    {
+      "action": "accept",
+      "src":    ["autogroup:member"],
+      "dst":    ["*:*"]
+    },
+
+    // Rule 2: VPS can reach the lab subnet for Prometheus scraping + DNS only.
+    //   9100  = node_exporter (pve, pve2, pve3, ts, pihole)
+    //   9115  = blackbox_exporter (ts)
+    //   9617  = pihole-exporter (pihole)
+    //   53    = DNS (pihole, pihole2) — Split DNS name resolution
+    {
+      "action": "accept",
+      "src":    ["tag:vps"],
+      "dst":    ["192.168.50.0/24:9100,9115,9617,53"]
+    }
+
+    // tag:infra has no rules — lab nodes cannot initiate any tailnet
+    // connections. All their real traffic (cluster, SSH, migration)
+    // flows over the LAN and is unaffected by these ACLs.
+  ],
+
+  // Tailscale SSH on the VPS — keep it working after tagging.
+  // "check" = prompt for re-auth (more secure than "accept").
+  // Lab nodes don't need this — you SSH into them over the LAN
+  // or via pct enter from the host.
+  "ssh": [
+    {
+      "action": "check",
+      "src":    ["autogroup:member"],
+      "dst":    ["tag:vps"],
+      "users":  ["autogroup:nonroot", "root"]
+    }
+  ],
+
+  // Automated tests — Tailscale blocks saving if any test fails.
+  "tests": [
+    // Mac/Phone can reach everything
+    {
+      "src":    "SaiVikrantG@github",
+      "accept": ["tag:vps:22", "tag:vps:3000", "tag:infra:8006", "tag:infra:22", "192.168.50.10:9100"]
+    },
+    // VPS can scrape exporters and resolve DNS
+    {
+      "src":    "tag:vps",
+      "accept": ["192.168.50.10:9100", "192.168.50.5:9617", "192.168.50.5:53", "192.168.50.102:9115"]
+    },
+    // VPS cannot SSH or reach Proxmox UI
+    {
+      "src":    "tag:vps",
+      "deny":   ["192.168.50.10:22", "192.168.50.10:8006", "192.168.50.11:22", "192.168.50.101:22"]
+    },
+    // VPS cannot reach arbitrary LAN services
+    {
+      "src":    "tag:vps",
+      "deny":   ["192.168.50.1:80", "192.168.50.10:443"]
+    },
+    // Infra nodes cannot reach the VPS or each other over tailnet
+    {
+      "src":    "tag:infra",
+      "deny":   ["tag:vps:22", "tag:vps:3000", "tag:vps:9090", "tag:infra:22"]
+    }
+  ]
+}

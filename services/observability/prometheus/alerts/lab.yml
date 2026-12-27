@@ -80,6 +80,20 @@ groups:
           summary: "TLS cert for {{ $labels.instance }} expires in < 14 days"
           description: "Cert earliest expiry at {{ $labels.instance }} is {{ $value | humanizeDuration }} away. Renewal has probably failed; check Caddy / Certbot logs on the target."
 
+  - name: thermal
+    rules:
+      # Any sensor at 85%+ of its hardware-reported critical threshold.
+      # Uses the chip's own limit (Tjunction for CPU, SMART for NVMe),
+      # so no hardcoded numbers — works across different hardware.
+      - alert: HighTemperature
+        expr: node_hwmon_temp_celsius > node_hwmon_temp_crit_celsius * 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.chip }}/{{ $labels.sensor }} on {{ $labels.instance }} at {{ $value | humanize }}°C (85%+ of critical)"
+          description: "Sensor {{ $labels.sensor }} on chip {{ $labels.chip }} has been above 85% of its critical threshold ({{ $value | humanize }}°C) for 5m+. Check airflow, fan, or workload. Sustained heat shortens component life and triggers throttling."
+
   - name: resources
     rules:
       # Root filesystem >85% full on any host. Early warning — gives you days of lead time
