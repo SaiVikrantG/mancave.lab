@@ -131,6 +131,18 @@ groups:
           summary: "NFS retransmissions elevated on {{ $labels.instance }}"
           description: "NFS RPC retransmissions averaging {{ $value | humanize }}/s over 5m. Network issues between {{ $labels.instance }} and the ASUS NFS server, or NFS server overloaded."
 
+      # nfsd on the ASUS not accepting TCP connections. Probed from the
+      # ts LXC via blackbox exporter. Catches nfsd crashes even when the
+      # host itself is still up (which HostDown alone would miss).
+      - alert: NFSServerUnreachable
+        expr: probe_success{job="blackbox-tcp", service="nfs"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NFS server (ASUS) not responding on port 2049"
+          description: "TCP probe to pve2.mancave.lab:2049 failing for 2m+. nfsd may have crashed or the NFS server is unreachable. All NFS-backed storage is at risk. Check `systemctl status nfs-server` on the ASUS."
+
       # Stale file handles on the NFS server — indicates clients referencing
       # files/dirs that no longer exist on the export. Usually harmless in
       # small numbers but a spike means something broke.

@@ -118,6 +118,11 @@ scrape_configs:
         labels:
           probe_type: tcp
           service: wizmood
+      - targets:
+          - pve2.mancave.lab:2049
+        labels:
+          probe_type: tcp
+          service: nfs
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
