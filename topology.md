@@ -23,8 +23,8 @@ graph LR
     WIZLXC[LXC 102: wizmood<br/>Spotify → WiZ bulb<br/>nftables egress firewall<br/>dashboard :8080<br/>audio-tap UDP :38900]
     PIHOLE[LXC 103: pihole<br/>192.168.50.5 reserved<br/>lab DNS + ad/tracker block<br/>upstream 1.1.1.1/1.0.0.1 — degraded, ISP blocks 1.1.1.1<br/>node_exporter + pihole-exporter :9617]
     PVE2[ASUS X515JA<br/>Proxmox VE 9.3.1<br/>pve2.mancave.lab<br/>vmbr0: 192.168.50.11 static<br/>node_exporter :9100<br/>USB-C gigabit NIC enx&lt;MAC&gt;<br/>NFS server: /export/shared 200 GB<br/>also subnet router: 192.168.50.0/24]
-    PIHOLE2[LXC 201: pihole2<br/>on pve2, 192.168.50.6<br/>static in Proxmox config + TP-Link reservation<br/>secondary lab DNS, same records<br/>no exporters yet]
-    PVE3[Dell Optiplex Micro<br/>Proxmox VE 9.3.1<br/>pve3.mancave.lab<br/>192.168.50.101 DHCP reserved<br/>node_exporter :9100<br/>no LXCs yet]
+    PVE3[Dell Optiplex Micro<br/>Proxmox VE 9.3.1<br/>pve3.mancave.lab<br/>192.168.50.101 DHCP reserved<br/>node_exporter :9100]
+    PIHOLE2[LXC 201: pihole2<br/>on pve3/Dell, 192.168.50.6<br/>static in Proxmox config + TP-Link reservation<br/>secondary lab DNS, same records<br/>Dell local-lvm, independent of NFS<br/>no exporters yet]
     FUTURE[Planned:<br/>CI server LXC]
     BULB[Philips WiZ bulb<br/>192.168.31.215<br/>UDP :38899]
     VPS[VPS<br/>checkpoint.vikrant.app<br/>Prom + Grafana + Alertmanager<br/>+ alert-translator + node_exporter]
@@ -46,7 +46,7 @@ graph LR
     HP --- WIZLXC
     HP --- PIHOLE
     HP --- FUTURE
-    PVE2 --- PIHOLE2
+    PVE3 --- PIHOLE2
     TPL -. DHCP hands out Pi-hole as DNS .- PIHOLE
     TPL -. DHCP hands out pihole2 as secondary DNS .- PIHOLE2
     INET --- VPS
@@ -67,7 +67,7 @@ graph LR
 - Home devices on 192.168.31.0/24 cannot reach the lab subnet directly; access from the phone goes over the tailnet.
 - The Mac is dual-homed: AirFiber Wi-Fi for everyday internet (192.168.31.x), USB-Ethernet dongle into the TP-Link when lab admin access is needed (192.168.50.x). Service Order on the Mac keeps Wi-Fi as the default internet route so sites still load while plugged into the TP-Link.
 - HP reserved at 192.168.50.10 on the TP-Link (MAC `c8:d9:d2:93:53:93`). Pi-hole reserved at 192.168.50.5. Both outside the DHCP pool (.100–.199). Reservations are the source of truth; static configs inside guests are avoided (bit us when the subnet changed — see context changelog 2026-10-14).
-- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation) via the SG108E switch. On the tailnet since 2026-12-27 (key expiry off). node_exporter running, scraped by Prometheus as `pve3.mancave.lab:9100`. No LXCs yet. Part of the 3-node cluster `mancave` (formed 2026-12-27).
+- **pve3 (Dell Optiplex Micro)** is on the lab subnet at `192.168.50.101` (DHCP with TP-Link reservation) via the SG108E switch. On the tailnet since 2026-12-27 (key expiry off). node_exporter running, scraped by Prometheus as `pve3.mancave.lab:9100`. Hosts pihole2 (LXC 201) on Dell local-lvm — deliberately on separate storage from NFS so DNS survives ASUS/NFS failure. Part of the 3-node cluster `mancave` (formed 2026-12-27).
 - **NFS shared storage** on the ASUS: `nfs-shared` LV (200 GB, ext4) exported at `/export/shared`, mounted at `/mnt/nfs-shared` on all three nodes (fstab persistent). Registered in Proxmox as `nfs-shared` storage (images, rootdir, vztmpl, backup). ASUS `data` thin pool resized to 50 GB; ~576 GB free in VG. NFS-backed LXC migration tested at 3 seconds (config-only move vs 55 seconds for local-lvm copy). NFS is SPOF: ASUS down → NFS-backed containers freeze.
 - **SG108E gigabit switch** sits between the TP-Link router and all three Proxmox hosts. The uplink from a TP-Link LAN port to the switch is 100 Mbps (TP-Link's 10/100 ports are the ceiling); host-to-host traffic through the switch is gigabit. Flat L2 on 192.168.50.0/24, no VLANs configured. VLAN-capable if needed later.
 - **ASUS (pve2) has no Ethernet port.** It uses a TP-Link UE300C USB-C gigabit adapter (Realtek RTL8153) on the USB 3.2 Gen 1 port; the Linux NIC name is `enx<MAC>`, not `nic0`, so `bridge-ports` in `/etc/network/interfaces` must name it explicitly (runbook 08 gotcha 2). pve2 is static at `192.168.50.11/24` (outside the DHCP pool) with a TP-Link reservation for the adapter's MAC as a guard, and a Pi-hole local record for `pve2.mancave.lab`. **Link speed is now gigabit** through the SG108E switch (previously 100 Mbps when directly on the TP-Link's 10/100 port). pve2 joined the tailnet on 2026-12-13, so it is reachable remotely directly as well as through the `ts` LXC's subnet route.
@@ -130,7 +130,7 @@ graph TB
 
 - ~~3-node cluster formation~~ — **done 2026-12-27.** Cluster `mancave` formed: pve + pve2 + pve3, quorum 2 of 3, knet transport, secure auth.
 - ~~NFS shared storage~~ — **done 2026-12-28.** 200 GB on the ASUS, mounted on all three nodes, registered in Proxmox. Migration tested (3 seconds for NFS-backed LXC).
-- **Fencing + Proxmox HA** — watchdog-based fencing and HA groups for NFS-backed containers. Next step after NFS.
+- **Proxmox HA for app-tier workloads** — fencing infra ready (softdog + watchdog-mux + quorum on all 3 nodes). HA reserved for app-tier services, not DNS/subnet routing (those are redundant at their own layer: dual piholes on separate nodes/storage, dual Tailscale subnet routers with auto-failover). Keepalived VIP for DNS is a nice-to-have.
 - **Fix pihole1 upstream DNS** — ISP blocks `1.1.1.1`; pihole2 switched to Google DNS (`8.8.8.8`/`8.8.4.4`), pihole1 still on Cloudflare (degraded, falls back to `1.0.0.1`).
 - **pve3 follow-ups** — auto-update choice TBD, no LXCs yet.
 - **Tier 2 service discovery** — move DHCP from TP-Link to Pi-hole/dnsmasq so DNS follows leases automatically. HA DNS itself is done (see Resolved, runbook 09).

@@ -94,6 +94,55 @@ groups:
           summary: "{{ $labels.chip }}/{{ $labels.sensor }} on {{ $labels.instance }} at {{ $value | humanize }}°C (85%+ of critical)"
           description: "Sensor {{ $labels.sensor }} on chip {{ $labels.chip }} has been above 85% of its critical threshold ({{ $value | humanize }}°C) for 5m+. Check airflow, fan, or workload. Sustained heat shortens component life and triggers throttling."
 
+  - name: nfs
+    rules:
+      # NFS LV on the ASUS filling up. 200 GB ext4 backs all NFS-stored
+      # container images and backups. 85% ≈ 30 GB free — enough lead time
+      # to expand the LV or clean up old backups.
+      - alert: NFSStorageFilling
+        expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/mnt/nfs-shared", instance=~"pve2.*"} / node_filesystem_size_bytes{mountpoint="/mnt/nfs-shared", instance=~"pve2.*"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NFS storage on ASUS > 85% full"
+          description: "NFS shared storage at {{ $value | humanize }}% used. Expand nfs-shared LV (`lvextend + resize2fs`) or clean up /export/shared."
+
+      # NFS mount disappeared on a client node. If node_exporter stops
+      # reporting the mountpoint, the NFS server is unreachable or the
+      # mount went stale.
+      - alert: NFSMountMissing
+        expr: node_filesystem_mount_info{mountpoint="/mnt/nfs-shared"} == 0 or absent(node_filesystem_mount_info{mountpoint="/mnt/nfs-shared"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NFS mount /mnt/nfs-shared missing"
+          description: "NFS mount gone for 5m+. ASUS (NFS server) may be down or the mount is stale. Check `mount | grep nfs` and `ping 192.168.50.11`."
+
+      # NFS RPC retransmissions spiking — sign of network trouble between
+      # client and server, or the NFS server being overloaded.
+      - alert: NFSRetransmissionsHigh
+        expr: rate(node_nfs_rpc_retransmissions_total[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NFS retransmissions elevated on {{ $labels.instance }}"
+          description: "NFS RPC retransmissions averaging {{ $value | humanize }}/s over 5m. Network issues between {{ $labels.instance }} and the ASUS NFS server, or NFS server overloaded."
+
+      # Stale file handles on the NFS server — indicates clients referencing
+      # files/dirs that no longer exist on the export. Usually harmless in
+      # small numbers but a spike means something broke.
+      - alert: NFSStaleHandles
+        expr: rate(node_nfsd_file_handles_stale_total[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stale NFS file handles on ASUS"
+          description: "NFS server reporting stale file handle requests. Clients may be referencing deleted files. Check NFS exports and client mounts."
+
   - name: resources
     rules:
       # Root filesystem >85% full on any host. Early warning — gives you days of lead time
