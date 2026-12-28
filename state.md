@@ -20,7 +20,7 @@ pve3 (pve3.mancave.lab, 192.168.50.101) — on lab subnet and tailnet
 | 103  | pihole   | .5       | DNS + blocklist for the lab (`*.mancave.lab`)       |
 | 201  | pihole2  | .6 (on pve3/Dell) | Secondary DNS, same records from `services/pihole/hosts`; static address in Proxmox config; on Dell local-lvm (independent of NFS/ASUS); no exporters yet |
 
-**VPS:** Prometheus + Grafana + Alertmanager (compose), scraping node_exporter on HP + ASUS + Dell + 3 LXCs + VPS (not on pihole2 yet). Also hosts my own service (`chckpoint`). HP host and `ts` LXC are independent tailnet peers. **Cluster:** 3-node Proxmox cluster `mancave` (pve + pve2 + pve3); quorum = 2 of 3. **NFS shared storage:** `nfs-shared` (200 GB, ext4) on the ASUS, mounted at `/mnt/nfs-shared` on all three nodes, registered in Proxmox for images/rootdir/vztmpl/backup. ASUS thin pool resized to 50 GB; ~576 GB free in VG.
+**VPS:** Prometheus + Grafana + Alertmanager (compose), scraping node_exporter on HP + ASUS + Dell + 3 LXCs + VPS (not on pihole2 yet). Also hosts my own service (`chckpoint`). HP host and `ts` LXC are independent tailnet peers. **Cluster:** 3-node Proxmox cluster `mancave` (pve + pve2 + pve3); quorum = 2 of 3. **NFS shared storage:** `nfs-shared` (200 GB, ext4) on the ASUS, mounted at `/mnt/nfs-shared` on all three nodes, registered in Proxmox for images/rootdir/vztmpl/backup. ASUS thin pool resized to 50 GB; ~576 GB free in VG. **NFS monitoring:** 5 alert rules (NFSStorageFilling, NFSMountMissing, NFSRetransmissionsHigh, NFSServerUnreachable via TCP probe to port 2049, NFSStaleHandles) + custom Grafana dashboard (server health, I/O throughput, client ops by method, RPC health, volume usage).
 
 ## What's next (in order)
 
