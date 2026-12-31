@@ -1,0 +1,61 @@
+- name: Deploy checkpoint staging stack
+  hosts: checkpoint-staging
+  vars:
+    deploy_dir: /opt/checkpoint-staging
+    postgres_user: checkpoint
+    postgres_password: checkpoint-staging-pwd
+    postgres_db: checkpoint
+    jwt_secret: staging-jwt-secret-change-me
+    webhook_secret: staging-webhook-secret
+  roles:
+    - docker
+    - node-exporter
+  tasks:
+    - name: Install git
+      ansible.builtin.apt:
+        name: git
+        state: present
+        update_cache: true
+
+    - name: Clone checkpoint repo
+      ansible.builtin.git:
+        repo: https://github.com/SaiVikrantG/checkpoint.git
+        dest: "{{ deploy_dir }}"
+        version: observability-plan
+        force: true
+
+    - name: Template .env file
+      ansible.builtin.copy:
+        dest: "{{ deploy_dir }}/deploy/staging/.env"
+        content: |
+          POSTGRES_USER={{ postgres_user }}
+          POSTGRES_PASSWORD={{ postgres_password }}
+          POSTGRES_DB={{ postgres_db }}
+          CHECKPOINT_SERVER.PORT=8080
+          CHECKPOINT_SERVER.READ_TIMEOUT=30
+          CHECKPOINT_SERVER.WRITE_TIMEOUT=30
+          CHECKPOINT_SERVER.IDLE_TIMEOUT=120
+          CHECKPOINT_DATABASE.SSL_MODE=disable
+          CHECKPOINT_DATABASE.MAX_OPEN_CONNS=10
+          CHECKPOINT_DATABASE.MAX_IDLE_CONNS=5
+          CHECKPOINT_DATABASE.CONN_MAX_LIFETIME=300
+          CHECKPOINT_DATABASE.CONN_MAX_IDLE_TIME=60
+          CHECKPOINT_AUTH.SECRET_KEY={{ jwt_secret }}
+          CHECKPOINT_AUTH.WEBHOOK_SECRET={{ webhook_secret }}
+          CHECKPOINT_SERVER.RATE_LIMIT_PER_SECOND=10000
+          CHECKPOINT_AUTH.DEFAULT_ROLE=user
+
+    - name: Start Docker Compose stack
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d --build
+        chdir: "{{ deploy_dir }}/deploy/staging"
+      changed_when: true
+
+    - name: Wait for backend to be ready
+      ansible.builtin.uri:
+        url: "http://localhost:8080/metrics"
+        status_code: 200
+      register: result
+      until: result.status == 200
+      retries: 12
+      delay: 5

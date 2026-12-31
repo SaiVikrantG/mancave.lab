@@ -1,0 +1,17 @@
+- name: Install k6 and copy test scripts
+  hosts: pve3
+  roles:
+    - k6
+  tasks:
+    - name: Create k6 scripts directory
+      ansible.builtin.file:
+        path: /opt/k6
+        state: directory
+
+    - name: Copy k6 scripts
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /opt/k6/
+      loop:
+        - /Users/vikrant/projects/checkpoint/deploy/staging/k6/baseline.js
+        - /Users/vikrant/projects/checkpoint/deploy/staging/k6/stress.js

@@ -1,0 +1,54 @@
+- name: Create checkpoint staging LXC
+  hosts: pve
+  gather_facts: false
+  vars:
+    vmid: 300
+    hostname: checkpoint-staging
+    storage: nfs-shared
+    template: nfs-shared:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst
+    cores: 1
+    memory: 4096
+    disk_size: 50
+  tasks:
+    - name: Create LXC container
+      community.proxmox.proxmox:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ proxmox_password }}"
+        validate_certs: false
+        node: pve
+        vmid: "{{ vmid }}"
+        hostname: "{{ hostname }}"
+        ostemplate: "{{ template }}"
+        storage: "{{ storage }}"
+        disk: "{{ storage }}:{{ disk_size }}"
+        cores: "{{ cores }}"
+        memory: "{{ memory }}"
+        swap: 0
+        netif: '{"net0":"name=eth0,bridge=vmbr0,ip=dhcp"}'
+        unprivileged: true
+        features:
+          - nesting=1
+        state: present
+
+    - name: Start LXC container
+      community.proxmox.proxmox:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ proxmox_password }}"
+        validate_certs: false
+        node: pve
+        vmid: "{{ vmid }}"
+        state: started
+
+    - name: Wait for container to boot
+      ansible.builtin.pause:
+        seconds: 10
+
+    - name: Create .ssh directory in LXC
+      ansible.builtin.command:
+        cmd: "pct exec {{ vmid }} -- mkdir -p /root/.ssh"
+
+    - name: Copy SSH authorized_keys into LXC
+      ansible.builtin.command:
+        cmd: "pct push {{ vmid }} /root/.ssh/authorized_keys /root/.ssh/authorized_keys"

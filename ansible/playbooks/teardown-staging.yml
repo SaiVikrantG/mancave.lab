@@ -1,0 +1,26 @@
+- name: Teardown checkpoint staging LXC
+  hosts: pve
+  gather_facts: false
+  vars:
+    vmid: 300
+  tasks:
+    - name: Stop LXC container
+      community.proxmox.proxmox:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ proxmox_password }}"
+        validate_certs: false
+        node: pve
+        vmid: "{{ vmid }}"
+        state: stopped
+        force: true
+
+    - name: Remove LXC container
+      community.proxmox.proxmox:
+        api_host: "{{ ansible_host }}"
+        api_user: root@pam
+        api_password: "{{ proxmox_password }}"
+        validate_certs: false
+        node: pve
+        vmid: "{{ vmid }}"
+        state: absent

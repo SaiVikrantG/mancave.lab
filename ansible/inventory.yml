@@ -1,0 +1,15 @@
+all:
+  children:
+    proxmox_hosts:
+      hosts:
+        pve:
+          ansible_host: 192.168.50.10
+        pve2:
+          ansible_host: 192.168.50.11
+        pve3:
+          ansible_host: 192.168.50.101
+
+    staging:
+      hosts:
+        checkpoint-staging:
+          ansible_host: 192.168.50.107
