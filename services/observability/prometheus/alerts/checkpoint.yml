@@ -1,0 +1,50 @@
+# Alert rules for the checkpoint backend service (VPS).
+# These fire only after the observability-plan branch is merged and
+# the backend exposes /metrics on the scrape target.
+
+groups:
+  - name: checkpoint
+    rules:
+      # 5xx error rate exceeds 5% of total requests for 5+ minutes.
+      # A sustained spike means something is broken, not just a one-off timeout.
+      - alert: CheckpointHighErrorRate
+        expr: >
+          100 * (sum(rate(http_requests_total{job="checkpoint-backend", status=~"5.."}[5m])) or vector(0))
+          / clamp_min(sum(rate(http_requests_total{job="checkpoint-backend"}[5m])), 0.001)
+          > 5
+        for: 5m
+        labels:
+          severity: critical
+          service: checkpoint
+        annotations:
+          summary: "Checkpoint error rate above 5%"
+          description: "5xx error rate is {{ $value | printf \"%.1f\" }}% over the last 5m. Check backend logs for panics or DB errors."
+
+      # P95 latency exceeds 1 second for 5+ minutes.
+      # Normal P95 is under 10ms; anything over 1s means queries are stalling
+      # or the connection pool is saturated.
+      - alert: CheckpointHighLatency
+        expr: >
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="checkpoint-backend"}[5m])))
+          > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: checkpoint
+        annotations:
+          summary: "Checkpoint P95 latency above 1s"
+          description: "P95 request latency is {{ $value | printf \"%.2f\" }}s. Check DB pool metrics and slow queries."
+
+      # All DB pool connections are acquired for 5+ minutes.
+      # When acquired == max, new requests queue waiting for a free connection.
+      - alert: CheckpointPoolExhausted
+        expr: >
+          pgx_pool_acquired_conns{job="checkpoint-backend"}
+          >= pgx_pool_max_conns{job="checkpoint-backend"}
+        for: 5m
+        labels:
+          severity: critical
+          service: checkpoint
+        annotations:
+          summary: "Checkpoint DB pool exhausted"
+          description: "All {{ $value }} DB connections are in use for 5m+. Requests are likely queuing. Check for long-running queries or connection leaks."
